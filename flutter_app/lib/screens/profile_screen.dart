@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../utils/error_messages.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/push_notification_service.dart';
@@ -62,6 +63,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _loadAutoGeolocatePreference() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       setState(() {
         _autoGeolocate = prefs.getBool('auto_geolocate') ?? false;
       });
@@ -75,6 +77,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('auto_geolocate', value);
+      if (!mounted) return;
       setState(() {
         _autoGeolocate = value;
       });
@@ -122,6 +125,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
+    _emailPasswordController.dispose();
+    _newEmailController.dispose();
     super.dispose();
   }
 
@@ -151,6 +156,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         if (authenticated) {
           await _authService.setBiometricEnabled(true);
+          if (!mounted) return;
           setState(() {
             _biometricsEnabled = true;
           });
@@ -158,7 +164,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       } catch (e) {
         debugPrint('Error general al activar biometría: $e');
         if (mounted) {
-          String errMsg = 'Ocurrió un error al activar la biometría: $e';
+          String errMsg = 'Ocurrió un error al activar la biometría: ${mensajeDeError(e)}';
           final errStr = e.toString();
           
           if (errStr.contains('noCredentialSet') || errStr.contains('NotEnrolled')) {
@@ -178,6 +184,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     } else {
       await _authService.setBiometricEnabled(false);
+      if (!mounted) return;
       setState(() {
         _biometricsEnabled = false;
       });
@@ -432,7 +439,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al exportar CSV: $e'),
+            content: Text('Error al exportar CSV: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -497,7 +504,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al exportar JSON: $e'),
+            content: Text('Error al exportar JSON: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -642,7 +649,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al importar copia de seguridad: $e'),
+            content: Text('Error al importar copia de seguridad: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -706,7 +713,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       } catch (e) {
         debugPrint('Error en verificación biométrica: $e');
         if (mounted) {
-          String errMsg = 'Error biométrico: $e';
+          String errMsg = 'Error biométrico: ${mensajeDeError(e)}';
           final errStr = e.toString();
           
           if (errStr.contains('noCredentialSet') || errStr.contains('NotEnrolled')) {
@@ -1488,9 +1495,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         Navigator.pop(context, true);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _dialogLoading = false;
-        _localError = e.toString().replaceFirst('Exception: ', '');
+        _localError = mensajeDeError(e);
       });
     }
   }

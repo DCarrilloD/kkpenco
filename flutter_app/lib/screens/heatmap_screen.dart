@@ -55,6 +55,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       // Agrupar eventos en zonas geográficas (Territorios de ~100m de radio)
       final territories = _calculateTerritories(geoEvents);
 
+      if (!mounted) return;
       setState(() {
         _geolocatedEvents = geoEvents;
         _territories = territories;
@@ -66,6 +67,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
     } catch (e) {
       debugPrint('Error al cargar datos del mapa: $e');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
@@ -112,7 +114,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   // Resolver y agrupar cacas por países de forma asíncrona
   Future<void> _resolveCountries(List<KKEvent> geoEvents) async {
-    if (geoEvents.isEmpty) return;
+    if (geoEvents.isEmpty || !mounted) return;
     setState(() {
       _resolvingCountries = true;
     });
@@ -133,6 +135,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     // Geocodificar solo las zonas geográficas únicas
     final Map<String, Map<String, String>?> geocodedZones = {};
     for (var entry in uniqueZones.entries) {
+      // Si se cierra la pantalla, no seguir lanzando peticiones a Nominatim
+      if (!mounted) return;
       final res = await _reverseGeocode(entry.value.latitude, entry.value.longitude);
       geocodedZones[entry.key] = res;
     }

@@ -182,7 +182,9 @@ Future<void> _quickAddFromWidget(String consistencyStr) async {
 Future<void> _showWidgetNotification(String title, String body) async {
   try {
     final flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
-    const initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/launcher_icon');
+    // El recurso real es ic_launcher: '@mipmap/launcher_icon' no existe y la
+    // inicialización fallaba en silencio, sin ninguna notificación del widget.
+    const initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     const initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
     await flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
 
@@ -222,31 +224,109 @@ void main() async {
     await HomeWidget.registerInteractivityCallback(interactiveCallback);
   }
 
-  // Inicialización segura de Firebase
-  try {
-    // Si no está configurado para Windows y estamos en Windows, forzamos Mock Mode de inmediato
-    if (defaultTargetPlatform == TargetPlatform.windows && !kIsWeb) {
-      useMockData = true;
-      debugPrint("Plataforma Windows detectada. Activando Modo Simulación.");
-    } else {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-      debugPrint("Firebase inicializado correctamente.");
-    }
-  } catch (e) {
-    // Si falla por falta de configuración (ej. en desktop o local sin config)
+  // Windows no tiene configuración de Firebase: siempre modo simulación
+  if (defaultTargetPlatform == TargetPlatform.windows && !kIsWeb) {
     useMockData = true;
-    debugPrint("Error al inicializar Firebase. Activando Modo Simulación: $e");
+    debugPrint("Plataforma Windows detectada. Activando Modo Simulación.");
+  } else if (!await _initFirebase()) {
+    if (kDebugMode) {
+      // En desarrollo (p. ej. desktop sin config) se sigue con la simulación
+      useMockData = true;
+      debugPrint("Firebase no disponible en debug. Activando Modo Simulación.");
+    } else {
+      // En release NUNCA se cae a simulación: aceptaría cualquier login y lo
+      // registrado se perdería. Se muestra un error con opción de reintentar.
+      runApp(const FirebaseInitErrorApp());
+      return;
+    }
   }
 
-  // Registrar el handler de mensajes push en segundo plano. Debe hacerse aquí,
+  _startApp();
+}
+
+Future<bool> _initFirebase() async {
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    debugPrint("Firebase inicializado correctamente.");
+    return true;
+  } catch (e) {
+    debugPrint("Error al inicializar Firebase: $e");
+    return false;
+  }
+}
+
+void _startApp() {
+  // Registrar el handler de mensajes push en segundo plano. Debe hacerse
   // antes de runApp, y solo con Firebase disponible (Android, no simulación).
   if (defaultTargetPlatform == TargetPlatform.android && !useMockData) {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   }
 
   runApp(const KKpencoApp());
+}
+
+/// Pantalla que se muestra en release si Firebase no arranca.
+class FirebaseInitErrorApp extends StatefulWidget {
+  const FirebaseInitErrorApp({super.key});
+
+  @override
+  State<FirebaseInitErrorApp> createState() => _FirebaseInitErrorAppState();
+}
+
+class _FirebaseInitErrorAppState extends State<FirebaseInitErrorApp> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    if (await _initFirebase()) {
+      _startApp();
+      return;
+    }
+    if (mounted) setState(() => _retrying = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.darkTheme,
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.cloud_off_rounded, size: 64, color: Colors.grey),
+                const SizedBox(height: 16),
+                const Text(
+                  'No se pudo conectar con KKpenco',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Comprueba tu conexión e inténtalo de nuevo.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey),
+                ),
+                const SizedBox(height: 24),
+                _retrying
+                    ? const CircularProgressIndicator()
+                    : ElevatedButton.icon(
+                        onPressed: _retry,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Reintentar'),
+                      ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class KKpencoApp extends StatelessWidget {

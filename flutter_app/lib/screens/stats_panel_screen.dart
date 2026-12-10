@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import '../utils/error_messages.dart';
 import '../models/event.dart';
 import '../services/database_service.dart';
 import '../widgets/shimmer_loading.dart';
@@ -107,6 +108,7 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
         userNamesMap[userId] = event.displayName ?? 'Usuario Desconocido';
       }
 
+      if (!mounted) return;
       setState(() {
         _allEvents = events;
         _availableYears = ['Todos', ...years];
@@ -130,8 +132,9 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = 'Error al cargar las estadísticas: $e';
+        _errorMessage = 'Error al cargar las estadísticas: ${mensajeDeError(e)}';
         _isLoading = false;
       });
     }
@@ -769,7 +772,7 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al exportar Excel: $e'),
+            content: Text('Error al exportar Excel: ${mensajeDeError(e)}'),
             backgroundColor: Colors.redAccent,
           ),
         );

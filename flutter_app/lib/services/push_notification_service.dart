@@ -60,8 +60,10 @@ class PushNotificationService {
       settings: initializationSettings,
     );
 
-    // Escuchar mensajes en primer plano (el SO no los muestra solo)
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    // Escuchar mensajes en primer plano (el SO no los muestra solo). Se guarda
+    // la suscripción para cancelarla al cerrar sesión.
+    await _foregroundSub?.cancel();
+    _foregroundSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       final notification = message.notification;
       if (notification != null) {
         _showLocalNotification(notification.title, notification.body);
@@ -72,6 +74,7 @@ class PushNotificationService {
   }
 
   StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<RemoteMessage>? _foregroundSub;
 
   /// Guarda el token FCM del dispositivo en el doc del usuario y se suscribe a
   /// sus renovaciones. Necesario para que las Cloud Functions sepan a dónde
@@ -102,6 +105,11 @@ class PushNotificationService {
     try {
       await _tokenRefreshSub?.cancel();
       _tokenRefreshSub = null;
+      // Sin sesión no se pintan pushes en primer plano; el próximo login
+      // vuelve a pasar por init() y se suscribe de nuevo.
+      await _foregroundSub?.cancel();
+      _foregroundSub = null;
+      _initialized = false;
       await DatabaseService().clearFcmToken(uid);
       await _firebaseMessaging.deleteToken();
     } catch (e) {
