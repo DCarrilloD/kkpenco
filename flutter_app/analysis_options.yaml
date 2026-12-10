@@ -9,6 +9,14 @@
 # packages, and plugins designed to encourage good coding practices.
 include: package:flutter_lints/flutter.yaml
 
+# CAL-3 del plan de desarrollo. strict-casts queda para la Fase 7 (ARQ-1):
+# sus ~110 avisos están en el parseo de mapas de Firestore, que se reescribe
+# al separar database_service en repositorios.
+analyzer:
+  language:
+    strict-inference: true
+    strict-raw-types: true
+
 linter:
   # The lint rules applied to this project can be customized in the
   # section below to disable rules from the `package:flutter_lints/flutter.yaml`

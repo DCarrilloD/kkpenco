@@ -471,7 +471,7 @@ class AuthService {
     try {
       await FirebaseFunctions.instance
           .httpsCallable('deleteMyAccount')
-          .call();
+          .call<Object?>();
     } on FirebaseFunctionsException catch (e) {
       throw Exception(e.message ?? 'No se pudo completar el borrado de la cuenta.');
     }

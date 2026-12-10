@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Generado en CI para medir la cobertura de todo lib/
+/test/coverage_helper_test.dart
+
+# Dependencias de los tests de reglas de Firestore
+/rules_tests/node_modules/

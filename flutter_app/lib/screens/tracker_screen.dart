@@ -309,7 +309,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
 
       if (useMockData) {
         // Simular obtención de coordenadas (ej: Madrid Río)
-        await Future.delayed(const Duration(milliseconds: 1000));
+        await Future<void>.delayed(const Duration(milliseconds: 1000));
         if (!mounted) return;
         setState(() {
           _latitude = 40.4115 + (DateTime.now().millisecond % 100) * 0.0001;
@@ -657,7 +657,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   }
 
   void _showInfoModal() {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(

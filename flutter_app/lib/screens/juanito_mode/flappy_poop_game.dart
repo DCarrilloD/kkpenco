@@ -9,9 +9,9 @@ class FlappyPoopGame extends StatefulWidget {
   final bool hasInitialSoapShield;
   final bool hasLifeInsurance;
   final AchievementCategory? activeBuffCategory;
-  final Function(int) onGameOver;
-  final Function(int) onAddKcoins;
-  final Function(int) onSaveHighScore;
+  final void Function(int) onGameOver;
+  final void Function(int) onAddKcoins;
+  final void Function(int) onSaveHighScore;
 
   const FlappyPoopGame({
     super.key,

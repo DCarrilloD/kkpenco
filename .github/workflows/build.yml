@@ -40,8 +40,24 @@ jobs:
       - name: Analyze (errores y warnings, los infos no bloquean)
         run: flutter analyze --no-fatal-infos
 
-      - name: Run tests
-        run: flutter test
+      - name: Run tests (con cobertura de todo lib/)
+        run: |
+          # Importar todo lib/ para que cuenten también los archivos sin tests
+          {
+            echo "// ignore_for_file: unused_import"
+            find lib -name '*.dart' | sort | sed "s|^lib/|import 'package:kkpenco/|; s|\$|';|"
+            echo "void main() {}"
+          } > test/coverage_helper_test.dart
+          flutter test --coverage
+
+      - name: Cobertura mínima (sube en cada fase del plan)
+        env:
+          MIN_COVERAGE: '11'
+        run: |
+          total=$(awk -F: '/^LF:/{lf+=$2} /^LH:/{lh+=$2} END{printf "%.1f", 100*lh/lf}' coverage/lcov.info)
+          echo "Cobertura de lib/: ${total}% (mínimo ${MIN_COVERAGE}%)"
+          awk -v t="$total" -v m="$MIN_COVERAGE" 'BEGIN{exit !(t+0 >= m+0)}' \
+            || { echo "::error::La cobertura ${total}% está por debajo del ${MIN_COVERAGE}%"; exit 1; }
 
       - name: Build APK
         run: flutter build apk --release
@@ -51,3 +67,35 @@ jobs:
         with:
           name: app-release
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+
+  rules:
+    name: Tests de reglas de Firestore
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: flutter_app
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # El emulador de firebase-tools necesita Java 21+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: flutter_app/rules_tests/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci --prefix rules_tests
+
+      - name: Reglas contra el emulador
+        run: npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"

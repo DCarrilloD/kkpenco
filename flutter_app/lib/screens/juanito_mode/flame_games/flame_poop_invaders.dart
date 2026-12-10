@@ -17,12 +17,12 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
   final bool hasInitialShield;
   final AchievementCategory? activeBuffCategory;
 
-  final Function(int) onGameOver;
-  final Function(int) onAddKcoins;
-  final Function(int) onScoreChanged;
-  final Function(int) onLivesChanged;
-  final Function(int) onWaveChanged;
-  final Function(double) onTimeChanged;
+  final void Function(int) onGameOver;
+  final void Function(int) onAddKcoins;
+  final void Function(int) onScoreChanged;
+  final void Function(int) onLivesChanged;
+  final void Function(int) onWaveChanged;
+  final void Function(double) onTimeChanged;
 
   late PlayerShip player;
   late DeepSpaceBackground sky;

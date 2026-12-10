@@ -22,11 +22,11 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
   final AchievementCategory? activeBuffCategory;
   
   // Callbacks para la UI de Flutter
-  final Function(int) onGameOver;
-  final Function(int) onAddKcoins;
-  final Function(int) onScoreChanged;
-  final Function(int) onLivesChanged;
-  final Function(bool, double) onFeverChanged; // isFeverMode, progress (0 a 1)
+  final void Function(int) onGameOver;
+  final void Function(int) onAddKcoins;
+  final void Function(int) onScoreChanged;
+  final void Function(int) onLivesChanged;
+  final void Function(bool, double) onFeverChanged; // isFeverMode, progress (0 a 1)
 
   late ToiletPlayer toilet;
 

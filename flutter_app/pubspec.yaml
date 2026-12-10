@@ -43,6 +43,7 @@ dependencies:
   flame: ^1.37.0
   flame_audio: ^2.12.1
   connectivity_plus: ^7.2.0
+  firebase_crashlytics: ^5.4.1
 
 dev_dependencies:
   flutter_test:
