@@ -60,9 +60,15 @@ describe('restoreBackup (BUG-2)', () => {
         { timestamp: haceHoras(1), difficulty: 9, estimatedWeight: 99999, latitude: 200, longitude: 10 },
         { timestamp: 'ayer' },
         { timestamp: haceHoras(2), notes: 'x'.repeat(600), duration: 120.6 },
+        { timestamp: Date.now() + 3600 * 1000 }, // futuro: se descarta
       ],
     });
-    assert.deepEqual(data, { restored: 2, skipped: 1 });
+    assert.equal(data.restored, 2);
+    assert.equal(data.skipped, 2);
+    // Devuelve lo guardado (saneado) para que la app calcule con ello
+    assert.equal(data.events.length, 2);
+    assert.ok(data.events.every((e) => typeof e.timestamp === 'number'));
+    assert.ok(data.events.some((e) => e.difficulty === 5 && e.estimatedWeight === 5000));
 
     const mios = (await db.collection('events').where('userId', '==', uid).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
     assert.equal(mios.length, 2);

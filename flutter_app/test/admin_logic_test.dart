@@ -64,8 +64,8 @@ void main() {
         estimatedWeight: 150.0,
       );
 
-      // Añadir evento a los mock events locales
-      await dbService.addEvent(oldEvent);
+      // Añadir evento a los mock events locales (addEvent asigna el ID real)
+      final savedOld = await dbService.addEvent(oldEvent);
 
       // 1. Intentar borrar el evento de otro como un usuario común ('other_user_uid' es el dueño, pero vamos a fingir que somos 'usuario_comun_uid')
       final authService = AuthService();
@@ -73,7 +73,7 @@ void main() {
       
       // Intentar borrar (debe fallar porque no es el dueño ni admin)
       expect(
-        () => dbService.deleteEvent(oldEvent),
+        () => dbService.deleteEvent(savedOld),
         throwsA(isA<Exception>()),
       );
 
@@ -94,10 +94,10 @@ void main() {
         difficulty: 3,
         estimatedWeight: 150.0,
       );
-      await dbService.addEvent(oldEventOfUser);
+      final savedOldOfUser = await dbService.addEvent(oldEventOfUser);
 
       expect(
-        () => dbService.deleteEvent(oldEventOfUser),
+        () => dbService.deleteEvent(savedOldOfUser),
         throwsA(isA<Exception>()),
       );
 
@@ -105,12 +105,12 @@ void main() {
       await authService.signIn(email: 'admin_test@kkpenco.com', password: 'password');
       
       // El administrador debe poder eliminarlo sin importar que hayan pasado más de 5 minutos o que no sea suyo
-      await dbService.deleteEvent(oldEventOfUser);
-      await dbService.deleteEvent(oldEvent);
+      await dbService.deleteEvent(savedOldOfUser);
+      await dbService.deleteEvent(savedOld);
       
       final events = await dbService.getAllEvents();
-      expect(events.any((e) => e.id == 'old_event_id'), isFalse);
-      expect(events.any((e) => e.id == 'old_user_event_id'), isFalse);
+      expect(events.any((e) => e.id == savedOld.id), isFalse);
+      expect(events.any((e) => e.id == savedOldOfUser.id), isFalse);
     });
 
     test('Borrado de Mensajes de Chat por Admin', () async {

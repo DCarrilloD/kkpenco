@@ -479,7 +479,11 @@ class DatabaseService {
 
     if (useMockData) {
       final mockIndex = _mockEvents.indexWhere((e) => e.id == event.id);
-      if (mockIndex < 0) return; // ya borrado: nada que revertir
+      if (mockIndex < 0) {
+        // Mismo aviso que en Firestore: no se revierte nada dos veces
+        throw Exception('Este registro aún no se ha sincronizado o ya se borró. '
+            'Inténtalo de nuevo en unos segundos.');
+      }
       final deleted = _mockEvents[mockIndex];
       final withEvent = _chronological(_mockEvents, event.userId);
       _mockEvents.removeAt(mockIndex);
@@ -517,7 +521,7 @@ class DatabaseService {
       final prefs = await SharedPreferences.getInstance();
       final kcoinsKey = 'zen_kcoins_${event.userId}';
       final kcoins = prefs.getInt(kcoinsKey) ?? 50;
-      await prefs.setInt(kcoinsKey, max(0, kcoins - deleted.kcoinsReward));
+      await prefs.setInt(kcoinsKey, max(0, kcoins - _refundFor(deleted)));
 
       final storedMax = rankUser?['maxStreak'] as int? ?? 0;
       final achKey = 'unlocked_achievements_${event.userId}';
@@ -592,7 +596,7 @@ class DatabaseService {
       tx.delete(eventRef);
       tx.update(userRef, {
         'poopCount': FieldValue.increment(-1),
-        'kcoins': max(0, kcoins - deleted.kcoinsReward),
+        'kcoins': max(0, kcoins - _refundFor(deleted)),
         'achStats': statsWithout.toMap(),
         'lastPoop': withoutEvent.isEmpty
             ? FieldValue.delete()
@@ -608,8 +612,23 @@ class DatabaseService {
       return true;
     });
 
-    if (deletedNow) await _revertDuelPoint(deleted);
+    if (!deletedNow) {
+      // Puede ser una KK recién creada cuyo guardado aún está en cola (sin
+      // conexión): si se diera por borrada, reaparecería al sincronizar.
+      throw Exception('Este registro aún no se ha sincronizado o ya se borró. '
+          'Inténtalo de nuevo en unos segundos.');
+    }
+    await _revertDuelPoint(deleted);
   }
+
+  /// K$ que se devuelven al borrar [event]: solo si es reciente (la ventana
+  /// de 5 minutos en la que el usuario puede borrar). Al borrar el admin
+  /// registros antiguos no se descuentan: pudieron darse con otra fórmula o
+  /// venir de una copia restaurada, que no da K$.
+  static int _refundFor(KKEvent event) =>
+      DateTime.now().difference(event.timestamp) < const Duration(minutes: 5)
+          ? event.kcoinsReward
+          : 0;
 
   /// Eventos de [userId] en orden cronológico (el que necesita
   /// AchievementStats.fold para los contadores anuales).
@@ -683,17 +702,22 @@ class DatabaseService {
           .where('participants', arrayContains: event.userId)
           .get();
       for (final doc in query.docs) {
-        await _db.runTransaction<void>((tx) async {
-          final data = (await tx.get(doc.reference)).data();
-          if (data == null || data['status'] != 'active') return;
-          if (!_duelCountedEvent((data['startDate'] as Timestamp?)?.toDate(),
-              (data['endDate'] as Timestamp?)?.toDate(), event.timestamp)) {
-            return;
-          }
-          final field = data['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
-          final count = data[field] as int? ?? 0;
-          if (count > 0) tx.update(doc.reference, {field: count - 1});
-        });
+        // Un fallo en un duelo no impide retirar el punto de los demás
+        try {
+          await _db.runTransaction<void>((tx) async {
+            final data = (await tx.get(doc.reference)).data();
+            if (data == null || data['status'] != 'active') return;
+            if (!_duelCountedEvent((data['startDate'] as Timestamp?)?.toDate(),
+                (data['endDate'] as Timestamp?)?.toDate(), event.timestamp)) {
+              return;
+            }
+            final field = data['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
+            final count = data[field] as int? ?? 0;
+            if (count > 0) tx.update(doc.reference, {field: count - 1});
+          });
+        } catch (e) {
+          debugPrint('Error al retirar el punto del duelo ${doc.id}: $e');
+        }
       }
     } catch (e) {
       debugPrint('Error al retirar el punto de duelo: $e');
@@ -1961,41 +1985,60 @@ class DatabaseService {
       // a leer el estado. Si los dos participantes registran a la vez, solo
       // uno lo cierra (y solo se cuenta un duelo completado por cabeza).
       for (final doc in query.docs) {
-        final result = await _db.runTransaction<Map<String, dynamic>?>((tx) async {
-          final data = (await tx.get(doc.reference)).data();
-          if (data == null || data['status'] != 'active') return null;
+        final Map<String, dynamic>? result;
+        try {
+          result = await _db.runTransaction<Map<String, dynamic>?>((tx) async {
+            final data = (await tx.get(doc.reference)).data();
+            if (data == null || data['status'] != 'active') return null;
 
-          final endDate = (data['endDate'] as Timestamp?)?.toDate();
-          final expired = endDate != null && endDate.isBefore(now);
+            final endDate = (data['endDate'] as Timestamp?)?.toDate();
+            final expired = endDate != null && endDate.isBefore(now);
 
-          int chCount = data['challengerCount'] as int? ?? 0;
-          int cdCount = data['challengedCount'] as int? ?? 0;
+            int chCount = data['challengerCount'] as int? ?? 0;
+            int cdCount = data['challengedCount'] as int? ?? 0;
 
-          // El punto del evento actual solo cuenta si el duelo sigue vivo
-          if (!expired) {
-            if (data['challengerId'] == userId) {
-              chCount++;
-            } else if (data['challengedId'] == userId) {
-              cdCount++;
+            // El punto del evento actual solo cuenta si el duelo sigue vivo
+            if (!expired) {
+              if (data['challengerId'] == userId) {
+                chCount++;
+              } else if (data['challengedId'] == userId) {
+                cdCount++;
+              }
             }
-          }
 
-          final finished =
-              expired || chCount >= duelTargetScore || cdCount >= duelTargetScore;
-          tx.update(doc.reference, {
-            'challengerCount': chCount,
-            'challengedCount': cdCount,
-            if (finished) 'status': 'finished',
-            if (finished) 'finishedAt': Timestamp.now(),
+            final finished =
+                expired || chCount >= duelTargetScore || cdCount >= duelTargetScore;
+            tx.update(doc.reference, {
+              'challengerCount': chCount,
+              'challengedCount': cdCount,
+              if (finished) 'status': 'finished',
+              if (finished) 'finishedAt': Timestamp.now(),
+            });
+            if (!finished) return null;
+
+            for (final uid in [data['challengerId'], data['challengedId']]) {
+              tx.set(_db.collection('users').doc(uid as String),
+                  {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
+            }
+            return {...data, 'challengerCount': chCount, 'challengedCount': cdCount};
           });
-          if (!finished) return null;
-
-          for (final uid in [data['challengerId'], data['challengedId']]) {
-            tx.set(_db.collection('users').doc(uid as String),
-                {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
+        } on FirebaseException catch (e) {
+          // Sin conexión la transacción no puede ejecutarse. Se encola el punto
+          // con un incremento, que se sincroniza al recuperar la red; si con él
+          // se llega a la meta, lo cerrará el siguiente registro de cualquiera
+          // de los dos (o, al vencer el plazo, la tarea diaria closeExpiredDuels).
+          final data = doc.data();
+          final endDate = (data['endDate'] as Timestamp?)?.toDate();
+          final field = data['challengerId'] == userId ? 'challengerCount' : 'challengedCount';
+          if (e.code == 'unavailable' && (endDate == null || endDate.isAfter(now))) {
+            unawaited(doc.reference
+                .update({field: FieldValue.increment(1)})
+                .catchError((Object e) => debugPrint('Punto de duelo en cola fallido: $e')));
+          } else {
+            debugPrint('Error al puntuar el duelo ${doc.id}: $e');
           }
-          return {...data, 'challengerCount': chCount, 'challengedCount': cdCount};
-        });
+          continue;
+        }
 
         // Avisos solo para quien cerró el duelo de verdad
         if (result == null) continue;
@@ -2203,8 +2246,9 @@ class DatabaseService {
     // 1-2. Sustituir los eventos (BUG-2): lo hace la Cloud Function
     // `restoreBackup` con el Admin SDK, porque las reglas no dejan al usuario
     // borrar sus eventos de más de 5 minutos. Valida y acota cada campo.
+    final List<KKEvent> restored;
     try {
-      await FirebaseFunctions.instance.httpsCallable('restoreBackup').call<Object?>({
+      final result = await FirebaseFunctions.instance.httpsCallable('restoreBackup').call<Object?>({
         'events': events
             .map((ev) => {
                   'username': ev.displayName ?? username,
@@ -2221,6 +2265,10 @@ class DatabaseService {
                 })
             .toList(),
       });
+      // Los contadores se calculan con lo que la función guardó de verdad
+      // (registros descartados o acotados), no con la copia sin sanear.
+      final saved = ((result.data as Map?)?['events'] as List?) ?? const [];
+      restored = saved.map((raw) => _eventFromRestore(raw as Map<Object?, Object?>, uid)).toList();
     } on FirebaseFunctionsException catch (e) {
       throw Exception(e.message ?? 'No se pudo restaurar la copia.');
     }
@@ -2234,7 +2282,7 @@ class DatabaseService {
     await deleteInChunks(monthlyStatsQuery.docs.map((d) => d.reference).toList());
 
     final Map<String, List<KKEvent>> groupedByMonth = {};
-    for (var ev in events) {
+    for (var ev in restored) {
       final monthStr = "${ev.timestamp.year}-${ev.timestamp.month.toString().padLeft(2, '0')}";
       groupedByMonth.putIfAbsent(monthStr, () => []).add(ev);
     }
@@ -2257,7 +2305,7 @@ class DatabaseService {
     // 4. Recalcular contadores del doc de usuario desde los eventos importados:
     // poopCount/lastPoop, rachas y achStats (dejarlo desincronizado rompía la
     // evaluación incremental de logros de addEvent).
-    final sortedByDate = List<KKEvent>.from(events)
+    final sortedByDate = List<KKEvent>.from(restored)
       ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     final rebuiltStats = AchievementStats();
     for (final ev in sortedByDate) {
@@ -2269,15 +2317,33 @@ class DatabaseService {
 
     final userRef = _db.collection('users').doc(uid);
     statsBatch.update(userRef, {
-      'poopCount': events.length,
+      'poopCount': restored.length,
       if (newestFirst.isNotEmpty)
         'lastPoop': Timestamp.fromDate(newestFirst.first.timestamp),
       'achStats': rebuiltStats.toMap(),
       'currentStreak': streak,
+      'maxStreak': KKEvent.calculateMaxStreak(sortedByDate),
     });
 
     await statsBatch.commit();
   }
+
+  /// Reconstruye un evento de la respuesta de `restoreBackup` (fecha en ms).
+  static KKEvent _eventFromRestore(Map<Object?, Object?> raw, String uid) => KKEvent(
+        id: '',
+        userId: uid,
+        displayName: raw['username'] as String?,
+        timestamp: DateTime.fromMillisecondsSinceEpoch((raw['timestamp'] as num).toInt()),
+        duration: (raw['duration'] as num?)?.toInt(),
+        consistency: Consistency.fromString(raw['consistency'] as String? ?? 'Normal'),
+        color: PoopColor.fromString(raw['color'] as String? ?? 'Marrón'),
+        location: LocationTag.fromString(raw['location'] as String? ?? 'Casa'),
+        difficulty: (raw['difficulty'] as num?)?.toInt() ?? 3,
+        estimatedWeight: (raw['estimatedWeight'] as num?)?.toDouble() ?? 0,
+        notes: raw['notes'] as String?,
+        latitude: (raw['latitude'] as num?)?.toDouble(),
+        longitude: (raw['longitude'] as num?)?.toDouble(),
+      );
 
   // Repara registros propios grabados como "Sin Nombre" (o sin nombre) por el
   // desajuste entre el displayName de Auth y el username de Firestore — ver

@@ -95,14 +95,14 @@ void main() {
       expect((await db.getUserStreaks(yo.uid))['currentStreak'], 0);
     });
 
-    test('borrar dos veces la misma KK no devuelve los K\$ dos veces', () async {
+    test('borrar dos veces la misma KK avisa y no devuelve los K\$ dos veces', () async {
       final yo = await entrar('doble@test.com');
       final db = DatabaseService();
       final antes = await kcoins(yo.uid);
 
       final kk = await db.addEvent(evento(yo.uid, yo.nombre));
       await db.deleteEvent(kk);
-      await db.deleteEvent(kk);
+      await expectLater(db.deleteEvent(kk), throwsException);
 
       expect(await kcoins(yo.uid), antes);
     });

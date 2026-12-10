@@ -99,9 +99,10 @@ service cloud.firestore {
                     && request.auth.uid in request.resource.data.participants
                     && request.resource.data.challengedId in request.resource.data.participants
                     && request.resource.data.status == 'pending';
-      // Aceptar/puntuar/finalizar: solo participantes, sin cambiar quiénes son
+      // Aceptar/puntuar/finalizar: participantes (o el admin, que retira el
+      // punto al borrar una KK ajena), sin cambiar quiénes son
       allow update: if request.auth != null
-                    && request.auth.uid in resource.data.participants
+                    && (request.auth.uid in resource.data.participants || isAdmin())
                     && !request.resource.data.diff(resource.data).affectedKeys()
                         .hasAny(['participants', 'challengerId', 'challengedId']);
       allow delete: if request.auth != null

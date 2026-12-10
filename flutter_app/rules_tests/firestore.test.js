@@ -173,6 +173,11 @@ describe('duels', () => {
     await assertSucceeds(getDoc(doc(como('bea'), 'duels/d1')));
   });
 
+  test('el admin puede retirar el punto de un duelo ajeno', async () => {
+    await assertSucceeds(updateDoc(doc(como('admin'), 'duels/d1'), { challengerCount: 0 }));
+    await assertFails(updateDoc(doc(como('admin'), 'duels/d1'), { participants: ['ana', 'admin'] }));
+  });
+
   test('no se pueden cambiar los participantes', async () => {
     await assertFails(updateDoc(doc(como('ana'), 'duels/d1'), { participants: ['ana', 'carla'] }));
     await assertSucceeds(updateDoc(doc(como('bea'), 'duels/d1'), { status: 'active' }));

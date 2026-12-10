@@ -107,9 +107,10 @@ exports.onEventCreated = onDocumentCreated("events/{eventId}", async (event) => 
   if (!data) return;
   // Registros antiguos (restaurar una copia, sincronización muy tardía): no
   // son una KK «de ahora» y una copia de 500 KK mandaría 500 avisos.
+  // Las fechas futuras tampoco (simétrico).
   const ts = data.timestamp;
   if (ts && typeof ts.toMillis === "function" &&
-      Date.now() - ts.toMillis() > 60 * 60 * 1000) {
+      Math.abs(Date.now() - ts.toMillis()) > 60 * 60 * 1000) {
     return;
   }
   const authorUid = data.userId;
@@ -312,7 +313,7 @@ function shortString(v, max) {
 function sanitizeBackupEvent(raw, uid, fallbackName) {
   if (!raw || typeof raw !== "object") return null;
   const ms = finiteNumber(raw.timestamp);
-  if (ms === null || ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 86400000) {
+  if (ms === null || ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 5 * 60 * 1000) {
     return null;
   }
 
@@ -376,19 +377,41 @@ exports.restoreBackup = onCall(
         .select()
         .get();
 
+      // flush() resuelve aunque fallen operaciones sueltas: los fallos solo se
+      // ven en la promesa de cada escritura, así que se cuentan aquí. Si falla
+      // alguna escritura nueva, NO se borra el historial antiguo.
       const writer = db.bulkWriter();
-      docs.forEach((d) => writer.create(db.collection("events").doc(), d));
+      const countFailures = (promises) =>
+        Promise.all(promises.map((p) => p.then(() => 0, () => 1))).then(
+          (r) => r.reduce((a, b) => a + b, 0)
+        );
+
+      const created = docs.map((d) => writer.create(db.collection("events").doc(), d));
       await writer.flush();
-      oldSnap.docs.forEach((d) => writer.delete(d.ref));
+      const createFailures = await countFailures(created);
+      if (createFailures > 0) {
+        await writer.close();
+        throw new Error(`${createFailures} registros no se pudieron escribir`);
+      }
+
+      const deleted = oldSnap.docs.map((d) => writer.delete(d.ref));
       await writer.close();
+      const deleteFailures = await countFailures(deleted);
 
       logger.info("Copia restaurada", {
         uid,
         restored: docs.length,
         skipped: raw.length - docs.length,
         replaced: oldSnap.size,
+        deleteFailures,
       });
-      return { restored: docs.length, skipped: raw.length - docs.length };
+      // Se devuelven los registros tal como quedaron guardados para que el
+      // cliente calcule los contadores con ellos y no con la copia sin sanear.
+      return {
+        restored: docs.length,
+        skipped: raw.length - docs.length,
+        events: docs.map((d) => ({ ...d, timestamp: d.timestamp.toMillis() })),
+      };
     } catch (e) {
       logger.error("Fallo al restaurar la copia", { uid, error: e.message });
       throw new HttpsError(
@@ -476,7 +499,12 @@ exports.closeExpiredDuels = onSchedule("every day 04:00", async () => {
     const start = doc.get("startDate");
     return start && now - start.toMillis() > PENDING_DUEL_TTL_MS;
   });
-  await Promise.all(stale.map((doc) => doc.ref.delete()));
+  // Precondición: si alguien lo aceptó entre la consulta y el borrado, el
+  // documento cambió y el borrado falla en vez de llevarse un duelo activo.
+  const results = await Promise.allSettled(
+    stale.map((doc) => doc.ref.delete({ lastUpdateTime: doc.updateTime }))
+  );
+  const deletedPending = results.filter((r) => r.status === "fulfilled").length;
 
-  logger.info("Duelos caducados", { closed, deletedPending: stale.length });
+  logger.info("Duelos caducados", { closed, deletedPending });
 });
