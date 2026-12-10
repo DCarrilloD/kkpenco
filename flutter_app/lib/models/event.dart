@@ -169,6 +169,46 @@ class KKEvent {
     return 1;
   }
 
+  /// Racha más larga (días naturales consecutivos) de todo el historial.
+  static int calculateMaxStreak(List<KKEvent> events) {
+    final days = events
+        .map((e) => DateTime(e.timestamp.year, e.timestamp.month, e.timestamp.day))
+        .toSet()
+        .toList()
+      ..sort();
+    int best = 0;
+    int run = 0;
+    DateTime? prev;
+    for (final day in days) {
+      final consecutive =
+          prev != null && DateTime(prev.year, prev.month, prev.day + 1) == day;
+      run = consecutive ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = day;
+    }
+    return best;
+  }
+
+  /// K$ que da registrar este evento (y que se devuelven al borrarlo).
+  int get kcoinsReward {
+    int reward = 15;
+    if (latitude != null) reward += 10;
+    if (difficulty >= 4) reward += 5;
+    if (notes != null && notes!.length > 20) reward += 5;
+    return reward;
+  }
+
+  /// Racha que se debe MOSTRAR (BUG-6). La guardada en `users` solo se
+  /// recalcula al registrar o borrar, así que si el último registro es de
+  /// antes de ayer la racha ya está rota aunque el documento diga otra cosa.
+  static int displayStreak(int storedStreak, DateTime? lastPoop, {DateTime? now}) {
+    if (lastPoop == null) return 0;
+    final n = now ?? DateTime.now();
+    final yesterday = DateTime(n.year, n.month, n.day - 1);
+    final lastDay = DateTime(lastPoop.year, lastPoop.month, lastPoop.day);
+    return lastDay.isBefore(yesterday) ? 0 : storedStreak;
+  }
+
   factory KKEvent.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     final consistencyVal = Consistency.fromString(data['consistency'] ?? 'Normal');

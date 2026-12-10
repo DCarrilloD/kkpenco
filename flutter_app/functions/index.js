@@ -187,22 +187,32 @@ exports.deleteMyAccount = onCall(async (request) => {
   }
 
   try {
-    // 1. Referencias a borrar: eventos del usuario + monthly_stats + su doc
-    const eventsSnap = await db
-      .collection("events")
-      .where("userId", "==", uid)
-      .get();
-    const statsSnap = await db
-      .collection("users")
-      .doc(uid)
-      .collection("monthly_stats")
-      .get();
+    // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
+    // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
+    // los que participa, su indicador de «escribiendo» y su doc de usuario.
+    const [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap] =
+      await Promise.all([
+        db.collection("events").where("userId", "==", uid).get(),
+        db.collection("users").doc(uid).collection("monthly_stats").get(),
+        db.collection("chat").where("userId", "==", uid).get(),
+        db.collection("chat").where("senderUid", "==", uid).get(),
+        db.collection("duels").where("participants", "array-contains", uid).get(),
+      ]);
 
-    const refs = [
-      ...eventsSnap.docs.map((d) => d.ref),
-      ...statsSnap.docs.map((d) => d.ref),
-      db.collection("users").doc(uid),
-    ];
+    // Un Set evita borrar dos veces el mismo doc (dos consultas de chat)
+    const paths = new Set();
+    const refs = [];
+    const add = (ref) => {
+      if (!paths.has(ref.path)) {
+        paths.add(ref.path);
+        refs.push(ref);
+      }
+    };
+    [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
+      s.docs.forEach((d) => add(d.ref))
+    );
+    add(db.collection("typing").doc(uid));
+    add(db.collection("users").doc(uid));
 
     // 2. Borrado en lotes de 500 (límite de un batch de Firestore)
     for (let i = 0; i < refs.length; i += 500) {
@@ -226,7 +236,12 @@ exports.deleteMyAccount = onCall(async (request) => {
     // 4. Usuario de Auth, al final de todo
     await admin.auth().deleteUser(uid);
 
-    logger.info("Cuenta eliminada", { uid, events: eventsSnap.size });
+    logger.info("Cuenta eliminada", {
+      uid,
+      events: eventsSnap.size,
+      chat: chatSnap.size + systemChatSnap.size,
+      duels: duelsSnap.size,
+    });
     return { deletedEvents: eventsSnap.size };
   } catch (e) {
     logger.error("Fallo al eliminar la cuenta", { uid, error: e.message });

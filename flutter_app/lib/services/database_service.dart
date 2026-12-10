@@ -309,10 +309,7 @@ class DatabaseService {
         });
       }
 
-      int kcoinsReward = 15;
-      if (event.latitude != null) kcoinsReward += 10;
-      if (event.difficulty >= 4) kcoinsReward += 5;
-      if (event.notes != null && event.notes!.length > 20) kcoinsReward += 5;
+      final kcoinsReward = event.kcoinsReward;
       await addKcoins(event.userId, kcoinsReward);
 
       await _updateUserStreaks(event.userId, event.displayName);
@@ -364,10 +361,7 @@ class DatabaseService {
     );
     final newMaxStreak = newStreak > maxStreak ? newStreak : maxStreak;
 
-    int kcoinsReward = 15;
-    if (event.latitude != null) kcoinsReward += 10;
-    if (event.difficulty >= 4) kcoinsReward += 5;
-    if (event.notes != null && event.notes!.length > 20) kcoinsReward += 5;
+    final kcoinsReward = event.kcoinsReward;
 
     // Logros por contadores agregados (mejora 2.1): en vez de descargar la
     // colección `events` entera en cada guardado, se parte de los contadores
@@ -483,12 +477,19 @@ class DatabaseService {
     }
 
     if (useMockData) {
-      _mockEvents.removeWhere((e) => e.id == event.id);
+      final mockIndex = _mockEvents.indexWhere((e) => e.id == event.id);
+      if (mockIndex < 0) return; // ya borrado: nada que revertir
+      final deleted = _mockEvents[mockIndex];
+      final withEvent = _chronological(_mockEvents, event.userId);
+      _mockEvents.removeAt(mockIndex);
       _eventsStreamController.add(List.from(_mockEvents));
+      final withoutEvent = _chronological(_mockEvents, event.userId);
 
       // Decrementar contador en rankings
+      Map<String, dynamic>? rankUser;
       for (var user in _mockRankings) {
         if (user['uid'] == event.userId || user['username'] == event.displayName) {
+          rankUser = user;
           int count = user['poopCount'] as int;
           if (count > 0) {
             user['poopCount'] = count - 1;
@@ -496,8 +497,6 @@ class DatabaseService {
           break;
         }
       }
-      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
-      _rankingStreamController.add(List.from(_mockRankings));
 
       // Decrementar estadísticas mensuales
       final monthStr = "${event.timestamp.year}-${event.timestamp.month.toString().padLeft(2, '0')}";
@@ -512,7 +511,38 @@ class DatabaseService {
         }
       }
 
+      // BUG-4: devolver los K$ de la KK y retirar los logros que solo
+      // dependían de ella (mismo criterio que la rama de Firestore)
+      final prefs = await SharedPreferences.getInstance();
+      final kcoinsKey = 'zen_kcoins_${event.userId}';
+      final kcoins = prefs.getInt(kcoinsKey) ?? 50;
+      await prefs.setInt(kcoinsKey, max(0, kcoins - deleted.kcoinsReward));
+
+      final storedMax = rankUser?['maxStreak'] as int? ?? 0;
+      final achKey = 'unlocked_achievements_${event.userId}';
+      final achievements = prefs.getStringList(achKey) ?? ['first_poop'];
+      final revoke = _achievementsLostOnDelete(
+        withEvent: withEvent,
+        withoutEvent: withoutEvent,
+        currentStreak: rankUser?['currentStreak'] as int? ?? 0,
+        maxStreak: storedMax,
+        duelsCompleted: prefs.getInt('duels_completed_${event.userId}') ?? 0,
+        kcoins: kcoins,
+      );
+      if (revoke.isNotEmpty) {
+        achievements.removeWhere(revoke.contains);
+        await prefs.setStringList(achKey, achievements);
+      }
+
       await _updateUserStreaks(event.userId, event.displayName);
+      if (rankUser != null) {
+        rankUser['maxStreak'] = _maxStreakAfterDelete(storedMax, withEvent, withoutEvent);
+        if (withoutEvent.isNotEmpty) rankUser['lastPoop'] = withoutEvent.last.timestamp;
+      }
+      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
+      _rankingStreamController.add(List.from(_mockRankings));
+
+      await _revertDuelPoint(deleted);
       await _saveMockData();
       return;
     }
@@ -527,25 +557,146 @@ class DatabaseService {
         .collection('monthly_stats')
         .doc(monthStr);
 
-    final batch = _db.batch();
+    // BUG-4: el historial del usuario permite recalcular sin la KK todo lo
+    // que addEvent le sumó (achStats, lastPoop, rachas, logros). Cuesta una
+    // lectura por evento, pero borrar solo se puede en los primeros 5 minutos
+    // (o lo hace el admin), así que es una operación rara.
+    final history = (await _eventsRef.where('userId', isEqualTo: event.userId).get())
+        .docs
+        .map((d) => d.data())
+        .toList();
+    final deleted = history.firstWhere((e) => e.id == event.id, orElse: () => event);
+    final withoutEvent = _chronological(history.where((e) => e.id != event.id), event.userId);
+    final withEvent = _chronological([...withoutEvent, deleted], event.userId);
+    final statsWithout = _statsOf(withoutEvent);
+    final newStreak = KKEvent.calculateStreak(withoutEvent.reversed.toList());
 
-    // Borrar el evento
-    batch.delete(eventRef);
+    // Transacción: si el evento ya no existe (doble toque, otro dispositivo)
+    // no se revierte nada dos veces.
+    final deletedNow = await _db.runTransaction<bool>((tx) async {
+      final eventSnap = await tx.get(eventRef);
+      if (!eventSnap.exists) return false;
+      final user = (await tx.get(userRef)).data() ?? const <String, dynamic>{};
+      final kcoins = user['kcoins'] as int? ?? 0;
+      final storedMax = user['maxStreak'] as int? ?? 0;
+      final revoke = _achievementsLostOnDelete(
+        withEvent: withEvent,
+        withoutEvent: withoutEvent,
+        currentStreak: user['currentStreak'] as int? ?? 0,
+        maxStreak: storedMax,
+        duelsCompleted: user['duelsCompleted'] as int? ?? 0,
+        kcoins: kcoins,
+      );
 
-    // Decrementar el contador de deposiciones del usuario de por vida de forma segura
-    batch.update(userRef, {
-      'poopCount': FieldValue.increment(-1),
+      tx.delete(eventRef);
+      tx.update(userRef, {
+        'poopCount': FieldValue.increment(-1),
+        'kcoins': max(0, kcoins - deleted.kcoinsReward),
+        'achStats': statsWithout.toMap(),
+        'lastPoop': withoutEvent.isEmpty
+            ? FieldValue.delete()
+            : Timestamp.fromDate(withoutEvent.last.timestamp),
+        'currentStreak': newStreak,
+        'maxStreak': _maxStreakAfterDelete(storedMax, withEvent, withoutEvent),
+        if (revoke.isNotEmpty) 'achievements': FieldValue.arrayRemove(revoke),
+      });
+      tx.set(monthlyStatsRef, {
+        'count': FieldValue.increment(-1),
+        'estimatedWeight': FieldValue.increment(-deleted.estimatedWeight),
+      }, SetOptions(merge: true));
+      return true;
     });
 
-    // Decrementar estadísticas mensuales de forma atómica
-    batch.set(monthlyStatsRef, {
-      'count': FieldValue.increment(-1),
-      'estimatedWeight': FieldValue.increment(-event.estimatedWeight),
-    }, SetOptions(merge: true));
+    if (deletedNow) await _revertDuelPoint(deleted);
+  }
 
-    await batch.commit();
+  /// Eventos de [userId] en orden cronológico (el que necesita
+  /// AchievementStats.fold para los contadores anuales).
+  static List<KKEvent> _chronological(Iterable<KKEvent> events, String userId) =>
+      events.where((e) => e.userId == userId).toList()
+        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
-    await _updateUserStreaks(event.userId, event.displayName);
+  static AchievementStats _statsOf(List<KKEvent> chronological) {
+    final stats = AchievementStats();
+    for (final e in chronological) {
+      stats.fold(e);
+    }
+    return stats;
+  }
+
+  /// Logros que se cumplen CON la KK borrada y no sin ella: son los que se
+  /// retiran. Rachas, duelos y K$ se pasan iguales a las dos evaluaciones,
+  /// así que solo pueden caer los que dependen de los eventos.
+  static List<String> _achievementsLostOnDelete({
+    required List<KKEvent> withEvent,
+    required List<KKEvent> withoutEvent,
+    required int currentStreak,
+    required int maxStreak,
+    required int duelsCompleted,
+    required int kcoins,
+  }) {
+    List<String> satisfied(List<KKEvent> events) => evaluateUnlockedAchievements(
+          existing: const [],
+          stats: _statsOf(events),
+          currentStreak: currentStreak,
+          maxStreak: maxStreak,
+          duelsCompleted: duelsCompleted,
+          kcoins: kcoins,
+        );
+    final stillSatisfied = satisfied(withoutEvent).toSet();
+    return satisfied(withEvent).where((id) => !stillSatisfied.contains(id)).toList();
+  }
+
+  /// maxStreak tras borrar: si el valor guardado lo explica el historial con
+  /// la KK, se recalcula sin ella; si es mayor (viene de datos que el
+  /// historial ya no tiene), se conserva.
+  static int _maxStreakAfterDelete(int stored, List<KKEvent> withEvent, List<KKEvent> withoutEvent) {
+    if (stored > KKEvent.calculateMaxStreak(withEvent)) return stored;
+    return KKEvent.calculateMaxStreak(withoutEvent);
+  }
+
+  /// ¿Sumó un evento de [eventTime] punto en un duelo activo entre [start] y [end]?
+  static bool _duelCountedEvent(DateTime? start, DateTime? end, DateTime eventTime) =>
+      (start == null || !eventTime.isBefore(start)) &&
+      (end == null || eventTime.isBefore(end));
+
+  /// BUG-4: quita el punto que [event] sumó en los duelos ACTIVOS del autor.
+  /// Si la KK cerró el duelo no se reabre (ya se avisó del resultado).
+  Future<void> _revertDuelPoint(KKEvent event) async {
+    try {
+      if (useMockData) {
+        for (final d in _mockDuels) {
+          if (d['status'] != 'active' || !(d['participants'] as List).contains(event.userId)) continue;
+          if (!_duelCountedEvent(d['startDate'] as DateTime?, d['endDate'] as DateTime?, event.timestamp)) continue;
+          final field = d['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
+          final count = d[field] as int? ?? 0;
+          if (count > 0) d[field] = count - 1;
+        }
+        _duelsStreamController.add(List.from(_mockDuels));
+        return;
+      }
+
+      final query = await _db
+          .collection('duels')
+          .where('status', isEqualTo: 'active')
+          .where('participants', arrayContains: event.userId)
+          .get();
+      for (final doc in query.docs) {
+        await _db.runTransaction<void>((tx) async {
+          final data = (await tx.get(doc.reference)).data();
+          if (data == null || data['status'] != 'active') return;
+          if (!_duelCountedEvent((data['startDate'] as Timestamp?)?.toDate(),
+              (data['endDate'] as Timestamp?)?.toDate(), event.timestamp)) {
+            return;
+          }
+          final field = data['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
+          final count = data[field] as int? ?? 0;
+          if (count > 0) tx.update(doc.reference, {field: count - 1});
+        });
+      }
+    } catch (e) {
+      debugPrint('Error al retirar el punto de duelo: $e');
+    }
   }
 
   // Obtener flujo de eventos del usuario actual
@@ -641,7 +792,15 @@ class DatabaseService {
     if (useMockData) {
       _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
       Future.microtask(() => _rankingStreamController.add(List.from(_mockRankings)));
-      return _rankingStreamController.stream;
+      return _rankingStreamController.stream.map((users) => users
+          .map((u) => {
+                ...u,
+                'currentStreak': KKEvent.displayStreak(
+                  u['currentStreak'] as int? ?? 0,
+                  u['lastPoop'] as DateTime?,
+                ),
+              })
+          .toList());
     }
     return _db
         .collection('users')
@@ -659,7 +818,10 @@ class DatabaseService {
                     : null,
                 // La UI del ranking también pinta racha, título y nudge; sin
                 // estos campos solo aparecían en mock (por eso no se notaba).
-                'currentStreak': data['currentStreak'] ?? 0,
+                'currentStreak': KKEvent.displayStreak(
+                  data['currentStreak'] as int? ?? 0,
+                  (data['lastPoop'] as Timestamp?)?.toDate(),
+                ),
                 'maxStreak': data['maxStreak'] ?? 0,
                 'equippedTitle': data['equippedTitle'],
                 'photoURL': data['photoURL'],
@@ -1104,7 +1266,10 @@ class DatabaseService {
         orElse: () => {'currentStreak': 0, 'maxStreak': 0},
       );
       return {
-        'currentStreak': userRank['currentStreak'] ?? 0,
+        'currentStreak': KKEvent.displayStreak(
+          userRank['currentStreak'] as int? ?? 0,
+          userRank['lastPoop'] as DateTime?,
+        ),
         'maxStreak': userRank['maxStreak'] ?? 0,
       };
     }
@@ -1114,7 +1279,10 @@ class DatabaseService {
       if (doc.exists) {
         final data = doc.data();
         return {
-          'currentStreak': data?['currentStreak'] ?? 0,
+          'currentStreak': KKEvent.displayStreak(
+            data?['currentStreak'] as int? ?? 0,
+            (data?['lastPoop'] as Timestamp?)?.toDate(),
+          ),
           'maxStreak': data?['maxStreak'] ?? 0,
         };
       }
@@ -1788,71 +1956,76 @@ class DatabaseService {
           .where('participants', arrayContains: userId)
           .get();
 
-      final batch = _db.batch();
-      for (var doc in query.docs) {
-        final data = doc.data();
-        final endDate = (data['endDate'] as Timestamp?)?.toDate();
-        final expired = endDate != null && endDate.isBefore(now);
+      // BUG-5: cada duelo se puntúa y se cierra en una transacción que vuelve
+      // a leer el estado. Si los dos participantes registran a la vez, solo
+      // uno lo cierra (y solo se cuenta un duelo completado por cabeza).
+      for (final doc in query.docs) {
+        final result = await _db.runTransaction<Map<String, dynamic>?>((tx) async {
+          final data = (await tx.get(doc.reference)).data();
+          if (data == null || data['status'] != 'active') return null;
 
-        int chCount = data['challengerCount'] as int? ?? 0;
-        int cdCount = data['challengedCount'] as int? ?? 0;
+          final endDate = (data['endDate'] as Timestamp?)?.toDate();
+          final expired = endDate != null && endDate.isBefore(now);
 
-        // El punto del evento actual solo cuenta si el duelo sigue vivo
-        if (!expired) {
-          if (data['challengerId'] == userId) {
-            chCount++;
-          } else if (data['challengedId'] == userId) {
-            cdCount++;
+          int chCount = data['challengerCount'] as int? ?? 0;
+          int cdCount = data['challengedCount'] as int? ?? 0;
+
+          // El punto del evento actual solo cuenta si el duelo sigue vivo
+          if (!expired) {
+            if (data['challengerId'] == userId) {
+              chCount++;
+            } else if (data['challengedId'] == userId) {
+              cdCount++;
+            }
           }
-        }
 
-        if (expired || chCount >= duelTargetScore || cdCount >= duelTargetScore) {
-          batch.update(doc.reference, {
-            'status': 'finished',
+          final finished =
+              expired || chCount >= duelTargetScore || cdCount >= duelTargetScore;
+          tx.update(doc.reference, {
             'challengerCount': chCount,
             'challengedCount': cdCount,
-            'finishedAt': Timestamp.now(),
+            if (finished) 'status': 'finished',
+            if (finished) 'finishedAt': Timestamp.now(),
           });
+          if (!finished) return null;
 
-          final chId = data['challengerId'] as String;
-          final cdId = data['challengedId'] as String;
-          final chName = data['challengerName'] as String;
-          final cdName = data['challengedName'] as String;
-
-          String winnerName = 'Empate';
-          String? winnerId;
-          if (chCount > cdCount) {
-            winnerName = chName;
-            winnerId = chId;
-          } else if (cdCount > chCount) {
-            winnerName = cdName;
-            winnerId = cdId;
+          for (final uid in [data['challengerId'], data['challengedId']]) {
+            tx.set(_db.collection('users').doc(uid as String),
+                {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
           }
+          return {...data, 'challengerCount': chCount, 'challengedCount': cdCount};
+        });
 
-          if (winnerId != null) {
-            await unlockAchievement(winnerId, 'duelist', winnerName);
-          }
+        // Avisos solo para quien cerró el duelo de verdad
+        if (result == null) continue;
+        final chCount = result['challengerCount'] as int;
+        final cdCount = result['challengedCount'] as int;
+        final chName = result['challengerName'] as String;
+        final cdName = result['challengedName'] as String;
 
-          final chRef = _db.collection('users').doc(chId);
-          final cdRef = _db.collection('users').doc(cdId);
-          batch.set(chRef, {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
-          batch.set(cdRef, {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
-
-          await sendChatMessage(ChatMessage(
-            id: '',
-            userId: 'system',
-            displayName: 'Duelo Finalizado 🏆',
-            content: 'El duelo entre $chName y $cdName ha terminado. ¡El ganador es: $winnerName! con un marcador de $chCount a $cdCount 💩',
-            timestamp: DateTime.now(),
-            type: 'system',
-          ));
-        } else if (data['challengerId'] == userId) {
-          batch.update(doc.reference, {'challengerCount': FieldValue.increment(1)});
-        } else if (data['challengedId'] == userId) {
-          batch.update(doc.reference, {'challengedCount': FieldValue.increment(1)});
+        String winnerName = 'Empate';
+        String? winnerId;
+        if (chCount > cdCount) {
+          winnerName = chName;
+          winnerId = result['challengerId'] as String;
+        } else if (cdCount > chCount) {
+          winnerName = cdName;
+          winnerId = result['challengedId'] as String;
         }
+
+        if (winnerId != null) {
+          await unlockAchievement(winnerId, 'duelist', winnerName);
+        }
+
+        await sendChatMessage(ChatMessage(
+          id: '',
+          userId: 'system',
+          displayName: 'Duelo Finalizado 🏆',
+          content: 'El duelo entre $chName y $cdName ha terminado. ¡El ganador es: $winnerName! con un marcador de $chCount a $cdCount 💩',
+          timestamp: DateTime.now(),
+          type: 'system',
+        ));
       }
-      await batch.commit();
 
     } catch (e) {
       debugPrint('Error al actualizar contadores de duelos: $e');
