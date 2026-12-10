@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart'; // Para leer useMockData
@@ -2199,39 +2200,29 @@ class DatabaseService {
       }
     }
 
-    // 1. Borrar eventos antiguos del usuario
-    final eventsQuery = await _db.collection('events').where('userId', isEqualTo: uid).get();
-    await deleteInChunks(eventsQuery.docs.map((d) => d.reference).toList());
-
-    // 2. Insertar los nuevos eventos en lotes de máximo 500 documentos por batch
-    int index = 0;
-    while (index < events.length) {
-      final batch = _db.batch();
-      final chunk = events.skip(index).take(500);
-      for (var ev in chunk) {
-        // ID SIEMPRE nuevo: reutilizar el del JSON podía pisar docs ajenos.
-        // displayName: se conserva el del propio backup; solo cae al del
-        // perfil actual si el registro no traía uno.
-        final securedEvent = KKEvent(
-          id: _db.collection('events').doc().id,
-          userId: uid,
-          displayName: ev.displayName ?? username,
-          timestamp: ev.timestamp,
-          duration: ev.duration,
-          consistency: ev.consistency,
-          color: ev.color,
-          location: ev.location,
-          difficulty: ev.difficulty,
-          estimatedWeight: ev.estimatedWeight,
-          notes: ev.notes,
-          latitude: ev.latitude,
-          longitude: ev.longitude,
-        );
-        final docRef = _db.collection('events').doc(securedEvent.id);
-        batch.set(docRef, securedEvent.toFirestore());
-      }
-      await batch.commit();
-      index += 500;
+    // 1-2. Sustituir los eventos (BUG-2): lo hace la Cloud Function
+    // `restoreBackup` con el Admin SDK, porque las reglas no dejan al usuario
+    // borrar sus eventos de más de 5 minutos. Valida y acota cada campo.
+    try {
+      await FirebaseFunctions.instance.httpsCallable('restoreBackup').call<Object?>({
+        'events': events
+            .map((ev) => {
+                  'username': ev.displayName ?? username,
+                  'timestamp': ev.timestamp.millisecondsSinceEpoch,
+                  if (ev.duration != null) 'duration': ev.duration,
+                  'consistency': ev.consistency.displayName,
+                  'color': ev.color.displayName,
+                  'location': ev.location.displayName,
+                  'difficulty': ev.difficulty,
+                  'estimatedWeight': ev.estimatedWeight,
+                  if (ev.notes != null) 'notes': ev.notes,
+                  if (ev.latitude != null) 'latitude': ev.latitude,
+                  if (ev.longitude != null) 'longitude': ev.longitude,
+                })
+            .toList(),
+      });
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'No se pudo restaurar la copia.');
     }
 
     // 3. Recalcular estadísticas mensuales en users/{uid}/monthly_stats

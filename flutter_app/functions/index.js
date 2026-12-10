@@ -12,11 +12,13 @@ const {
   onDocumentUpdated,
 } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { logger } = require("firebase-functions");
 const admin = require("firebase-admin");
 
 admin.initializeApp();
 const db = admin.firestore();
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const messaging = admin.messaging();
 
 // Defaults de preferencias IDÉNTICOS al cliente
@@ -103,6 +105,13 @@ async function allOtherUserUids(excludeUid) {
 exports.onEventCreated = onDocumentCreated("events/{eventId}", async (event) => {
   const data = event.data && event.data.data();
   if (!data) return;
+  // Registros antiguos (restaurar una copia, sincronización muy tardía): no
+  // son una KK «de ahora» y una copia de 500 KK mandaría 500 avisos.
+  const ts = data.timestamp;
+  if (ts && typeof ts.toMillis === "function" &&
+      Date.now() - ts.toMillis() > 60 * 60 * 1000) {
+    return;
+  }
   const authorUid = data.userId;
   const username = data.username || "Alguien";
   const recipients = await allOtherUserUids(authorUid);
@@ -274,4 +283,200 @@ exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
     body,
     data: { type: "chat" },
   });
+});
+
+// 6) Restaurar una copia de seguridad (BUG-2). Desde el cliente era imposible
+// para un usuario normal: las reglas solo le dejan borrar eventos de menos de
+// 5 minutos. Aquí, con el Admin SDK, se validan y acotan los campos y se
+// sustituye el historial. Orden seguro: primero se escriben los nuevos y
+// después se borran los antiguos (leídos antes); si algo falla a medias
+// puede haber duplicados, pero nunca se pierde el historial, y reintentar lo
+// deja bien. Los contadores del doc del usuario (achStats, rachas...) los
+// recalcula el cliente, que tiene la lógica de logros.
+const MAX_BACKUP_EVENTS = 5000;
+
+function finiteNumber(v) {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+function shortString(v, max) {
+  return typeof v === "string" && v.trim().length > 0 ? v.slice(0, max) : null;
+}
+
+// Convierte un registro de la copia en un doc de `events` válido, o null si
+// no tiene una fecha creíble.
+function sanitizeBackupEvent(raw, uid, fallbackName) {
+  if (!raw || typeof raw !== "object") return null;
+  const ms = finiteNumber(raw.timestamp);
+  if (ms === null || ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 86400000) {
+    return null;
+  }
+
+  const doc = {
+    userId: uid,
+    username: shortString(raw.username, 50) || fallbackName,
+    timestamp: Timestamp.fromMillis(ms),
+    consistency: shortString(raw.consistency, 40) || "Normal",
+    color: shortString(raw.color, 40) || "Marrón",
+    location: shortString(raw.location, 40) || "Casa",
+    difficulty: Math.round(clamp(finiteNumber(raw.difficulty) ?? 3, 1, 5)),
+    estimatedWeight: clamp(finiteNumber(raw.estimatedWeight) ?? 0, 0, 5000),
+  };
+  const duration = finiteNumber(raw.duration);
+  if (duration !== null) doc.duration = Math.round(clamp(duration, 0, 86400));
+  const notes = shortString(raw.notes, 500);
+  if (notes) doc.notes = notes;
+  const lat = finiteNumber(raw.latitude);
+  const lng = finiteNumber(raw.longitude);
+  if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    doc.latitude = lat;
+    doc.longitude = lng;
+  }
+  return doc;
+}
+
+exports.restoreBackup = onCall(
+  { timeoutSeconds: 300, memory: "512MiB" },
+  async (request) => {
+    const uid = request.auth && request.auth.uid;
+    if (!uid) {
+      throw new HttpsError(
+        "unauthenticated",
+        "Debes iniciar sesión para restaurar una copia."
+      );
+    }
+    const raw = request.data && request.data.events;
+    if (!Array.isArray(raw)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "La copia no contiene una lista de registros."
+      );
+    }
+    if (raw.length > MAX_BACKUP_EVENTS) {
+      throw new HttpsError(
+        "invalid-argument",
+        `La copia tiene demasiados registros (máximo ${MAX_BACKUP_EVENTS}).`
+      );
+    }
+
+    const userSnap = await db.collection("users").doc(uid).get();
+    const fallbackName = (userSnap.exists && userSnap.get("username")) || "Sin Nombre";
+    const docs = raw
+      .map((e) => sanitizeBackupEvent(e, uid, fallbackName))
+      .filter((d) => d !== null);
+
+    try {
+      const oldSnap = await db
+        .collection("events")
+        .where("userId", "==", uid)
+        .select()
+        .get();
+
+      const writer = db.bulkWriter();
+      docs.forEach((d) => writer.create(db.collection("events").doc(), d));
+      await writer.flush();
+      oldSnap.docs.forEach((d) => writer.delete(d.ref));
+      await writer.close();
+
+      logger.info("Copia restaurada", {
+        uid,
+        restored: docs.length,
+        skipped: raw.length - docs.length,
+        replaced: oldSnap.size,
+      });
+      return { restored: docs.length, skipped: raw.length - docs.length };
+    } catch (e) {
+      logger.error("Fallo al restaurar la copia", { uid, error: e.message });
+      throw new HttpsError(
+        "internal",
+        "No se pudo restaurar la copia. Inténtalo de nuevo."
+      );
+    }
+  }
+);
+
+// 7) Caducidad de duelos (BUG-5). Cierra los duelos activos cuyo plazo ya
+// venció (antes solo se cerraban si algún participante registraba otra KK) y
+// borra los retos que nadie aceptó en 7 días (no existe opción de rechazar).
+const PENDING_DUEL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+exports.closeExpiredDuels = onSchedule("every day 04:00", async () => {
+  const now = Date.now();
+  const [active, pending] = await Promise.all([
+    db.collection("duels").where("status", "==", "active").get(),
+    db.collection("duels").where("status", "==", "pending").get(),
+  ]);
+
+  let closed = 0;
+  for (const doc of active.docs) {
+    const end = doc.get("endDate");
+    if (!end || end.toMillis() > now) continue;
+
+    // Transacción: si un participante lo cerró justo ahora, no se cuenta dos
+    // veces el duelo completado.
+    const d = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const data = snap.data();
+      if (!data || data.status !== "active") return null;
+      tx.update(doc.ref, {
+        status: "finished",
+        finishedAt: FieldValue.serverTimestamp(),
+      });
+      [data.challengerId, data.challengedId].forEach((uid) =>
+        tx.set(
+          db.collection("users").doc(uid),
+          { duelsCompleted: FieldValue.increment(1) },
+          { merge: true }
+        )
+      );
+      return data;
+    });
+    if (!d) continue;
+    closed++;
+
+    const ch = d.challengerCount || 0;
+    const cd = d.challengedCount || 0;
+    let winnerName = "Empate";
+    let winnerId = null;
+    if (ch > cd) {
+      winnerName = d.challengerName;
+      winnerId = d.challengerId;
+    } else if (cd > ch) {
+      winnerName = d.challengedName;
+      winnerId = d.challengedId;
+    }
+
+    // Mismo mensaje y logro que cuando lo cierra la app
+    const writes = [
+      db.collection("chat").add({
+        userId: "system",
+        username: "Duelo Finalizado 🏆",
+        content: `El duelo entre ${d.challengerName} y ${d.challengedName} ha terminado. ¡El ganador es: ${winnerName}! con un marcador de ${ch} a ${cd} 💩`,
+        timestamp: FieldValue.serverTimestamp(),
+        type: "system",
+        reactions: {},
+      }),
+    ];
+    if (winnerId) {
+      writes.push(
+        db
+          .collection("users")
+          .doc(winnerId)
+          .set({ achievements: FieldValue.arrayUnion("duelist") }, { merge: true })
+      );
+    }
+    await Promise.all(writes);
+  }
+
+  const stale = pending.docs.filter((doc) => {
+    const start = doc.get("startDate");
+    return start && now - start.toMillis() > PENDING_DUEL_TTL_MS;
+  });
+  await Promise.all(stale.map((doc) => doc.ref.delete()));
+
+  logger.info("Duelos caducados", { closed, deletedPending: stale.length });
 });
