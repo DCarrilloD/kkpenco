@@ -50,7 +50,7 @@ class _RankingScreenState extends State<RankingScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const HeatmapScreen()),
+                MaterialPageRoute<void>(builder: (context) => const HeatmapScreen()),
               );
             },
           ),

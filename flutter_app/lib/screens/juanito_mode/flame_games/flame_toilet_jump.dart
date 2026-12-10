@@ -19,9 +19,9 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
   final bool hasInitialSoapShield;
   final AchievementCategory? activeBuffCategory;
   
-  final Function(int, int) onGameOver;
-  final Function(int) onScoreChanged;
-  final Function(int) onLevelChanged;
+  final void Function(int, int) onGameOver;
+  final void Function(int) onScoreChanged;
+  final void Function(int) onLevelChanged;
 
   late JumpingPoop player;
   late ParallaxSky sky;

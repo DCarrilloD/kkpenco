@@ -437,11 +437,11 @@ class DatabaseService {
     } else {
       // Escritura optimista: la persistencia deja la escritura encolada y
       // visible localmente al instante; no se bloquea la UI esperando el ack
-      unawaited(batch.commit().catchError((e) {
+      unawaited(batch.commit().catchError((Object e) {
         debugPrint('Error al confirmar el guardado del evento: $e');
       }));
       emitUnlocked();
-      unawaited(runSecondaryLogic().catchError((e) {
+      unawaited(runSecondaryLogic().catchError((Object e) {
         debugPrint('Error en la lógica secundaria de addEvent: $e');
       }));
     }
@@ -1259,7 +1259,7 @@ class DatabaseService {
       'equippedSkin': '💩',
       'unlockedSkins': ['💩'],
       'equippedTitle': null,
-      'activePowerups': {},
+      'activePowerups': <String, dynamic>{},
     };
 
     try {
@@ -1277,7 +1277,7 @@ class DatabaseService {
         'equippedSkin': data?['equippedSkin'] ?? '💩',
         'unlockedSkins': unlockedSkins,
         'equippedTitle': data?['equippedTitle'],
-        'activePowerups': data?['activePowerups'] ?? {},
+        'activePowerups': data?['activePowerups'] ?? <String, dynamic>{},
       };
     } catch (e) {
       debugPrint('Error leyendo perfil Zen de Firestore: $e');
@@ -1859,308 +1859,35 @@ class DatabaseService {
     }
   }
 
+  // SOLO modo simulación: mismos umbrales que addEvent en Firestore
+  // (evaluateUnlockedAchievements), con los contadores recalculados desde los
+  // eventos simulados del usuario. Antes era una copia de ~300 líneas de las
+  // reglas que se desincronizaba de la versión real (ARQ-2).
   Future<void> _checkAndUnlockAchievements(KKEvent event) async {
     try {
       final userId = event.userId;
-      final username = event.displayName;
+      final prefs = await SharedPreferences.getInstance();
 
-      final userData = await getUserData(userId);
-      final list = List<String>.from(userData['achievements'] ?? []);
-      
-      if (!list.contains('first_poop')) {
-        await unlockAchievement(userId, 'first_poop', username);
-      }
-
-      if (event.duration != null && event.duration! < 60 && event.duration! > 0) {
-        await unlockAchievement(userId, 'speedrunner', username);
+      final userEvents = _mockEvents.where((e) => e.userId == userId).toList()
+        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      final stats = AchievementStats();
+      for (final ev in userEvents) {
+        stats.fold(ev);
       }
 
-      if (event.duration != null && event.duration! > 1500) {
-        await unlockAchievement(userId, 'meditator', username);
-      }
-
-      if (event.estimatedWeight > 500) {
-        await unlockAchievement(userId, 'colossus', username);
-      }
-
-      if (event.estimatedWeight < 80) {
-        await unlockAchievement(userId, 'feather', username);
-      }
-
-      if (event.location == LocationTag.naturaleza) {
-        await unlockAchievement(userId, 'forest', username);
-      }
-
-      if (event.location == LocationTag.trabajo) {
-        await unlockAchievement(userId, 'office', username);
-      }
-
-      final hour = event.timestamp.hour;
-      if (hour >= 5 && hour < 8) {
-        await unlockAchievement(userId, 'early_bird', username);
-      }
-
-      if (hour >= 0 && hour < 4) {
-        await unlockAchievement(userId, 'night_owl', username);
-      }
-
-      final month = event.timestamp.month;
-      final day = event.timestamp.day;
-      if ((month == 12 && day == 25) || (month == 1 && day == 1)) {
-        await unlockAchievement(userId, 'festive', username);
-      }
-
-      final allEvs = await getAllEvents();
-      final userEvs = allEvs.where((e) => e.userId == userId).toList();
-      userEvs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-      // explorer
-      final geoEvents = userEvs.where((e) => e.latitude != null && e.longitude != null).toList();
-      final distinctCoordinates = geoEvents.map((e) {
-        return '${e.latitude!.toStringAsFixed(3)}_${e.longitude!.toStringAsFixed(3)}';
-      }).toSet();
-      if (distinctCoordinates.length >= 3) {
-        await unlockAchievement(userId, 'explorer', username);
-      }
-
-      // worker_of_the_month (Trabajador del Mes)
-      final monthStr = '${event.timestamp.year}-${event.timestamp.month}';
-      final workEventsThisMonth = userEvs.where((e) => e.location == LocationTag.trabajo && '${e.timestamp.year}-${e.timestamp.month}' == monthStr).length;
-      if (workEventsThisMonth >= 20) {
-        await unlockAchievement(userId, 'worker_of_the_month', username);
-      }
-
-      // poop_rainbow
-      final colors = userEvs.map((e) => e.color).toSet();
-      if (colors.length >= 5) {
-        await unlockAchievement(userId, 'poop_rainbow', username);
-      }
-
-      // poop_variety
-      final consistencies = userEvs.map((e) => e.consistency).toSet();
-      if (consistencies.length >= 3) {
-        await unlockAchievement(userId, 'poop_variety', username);
-      }
-
-      // weight_champion
-      final totalWeight = userEvs.fold(0.0, (acc, e) => acc + e.estimatedWeight);
-      if (totalWeight >= 5000.0) {
-        await unlockAchievement(userId, 'weight_champion', username);
-      }
-
-      // night_stalker
-      final nightCacas = userEvs.where((e) => e.timestamp.hour >= 0 && e.timestamp.hour < 4).length;
-      if (nightCacas >= 10) {
-        await unlockAchievement(userId, 'night_stalker', username);
-      }
-
-      // speed_demon
-      final speedCacas = userEvs.where((e) => e.duration != null && e.duration! < 60 && e.duration! > 0).length;
-      if (speedCacas >= 5) {
-        await unlockAchievement(userId, 'speed_demon', username);
-      }
-
-      // marathoner
-      final longCacas = userEvs.where((e) => e.duration != null && e.duration! > 1500).length;
-      if (longCacas >= 10) {
-        await unlockAchievement(userId, 'marathoner', username);
-      }
-
-      // weekend_warrior
-      final weekendCacas = userEvs.where((e) => e.timestamp.weekday == DateTime.saturday || e.timestamp.weekday == DateTime.sunday).length;
-      if (weekendCacas >= 15) {
-        await unlockAchievement(userId, 'weekend_warrior', username);
-      }
-
-      // double_drop & triple_drop
-      final Map<String, int> poopsPerDay = {};
-      for (var ev in userEvs) {
-        final dayKey = '${ev.timestamp.year}-${ev.timestamp.month}-${ev.timestamp.day}';
-        poopsPerDay[dayKey] = (poopsPerDay[dayKey] ?? 0) + 1;
-      }
-      final maxPoopsInOneDay = poopsPerDay.values.isEmpty ? 0 : poopsPerDay.values.fold<int>(0, (m, val) => val > m ? val : m);
-      if (maxPoopsInOneDay >= 2) {
-        await unlockAchievement(userId, 'double_drop', username);
-      }
-      if (maxPoopsInOneDay >= 3) {
-        await unlockAchievement(userId, 'triple_drop', username);
-      }
-
-      // office_overtime
-      final workOvertime = userEvs.any((e) => e.location == LocationTag.trabajo && (e.timestamp.hour >= 18 || e.timestamp.hour < 8));
-      if (workOvertime) {
-        await unlockAchievement(userId, 'office_overtime', username);
-      }
-
-      // green_peace
-      final natureCacas = userEvs.where((e) => e.location == LocationTag.naturaleza).length;
-      if (natureCacas >= 5) {
-        await unlockAchievement(userId, 'green_peace', username);
-      }
-
-      // gps_mapper
-      if (distinctCoordinates.length >= 10) {
-        await unlockAchievement(userId, 'gps_mapper', username);
-      }
-
-      // perfect_attendance
-      int consecutiveEasy = 0;
-      bool has5ConsecutiveEasy = false;
-      for (var ev in userEvs) {
-        if (ev.difficulty == 1) {
-          consecutiveEasy++;
-          if (consecutiveEasy >= 5) {
-            has5ConsecutiveEasy = true;
-            break;
-          }
-        } else {
-          consecutiveEasy = 0;
-        }
-      }
-      if (has5ConsecutiveEasy) {
-        await unlockAchievement(userId, 'perfect_attendance', username);
-      }
-
-      // hard_worker
-      int consecutiveHard = 0;
-      bool has5ConsecutiveHard = false;
-      for (var ev in userEvs) {
-        if (ev.difficulty == 5) {
-          consecutiveHard++;
-          if (consecutiveHard >= 5) {
-            has5ConsecutiveHard = true;
-            break;
-          }
-        } else {
-          consecutiveHard = 0;
-        }
-      }
-      if (has5ConsecutiveHard) {
-        await unlockAchievement(userId, 'hard_worker', username);
-      }
-
-      // Streaks
       final streaks = await getUserStreaks(userId);
-      final currentStreak = streaks['currentStreak'] ?? 0;
-      final maxStreak = streaks['maxStreak'] ?? 0;
-      if (currentStreak >= 15 || maxStreak >= 15) {
-        await unlockAchievement(userId, 'streak_15', username);
+      final unlocked = evaluateUnlockedAchievements(
+        existing: prefs.getStringList('unlocked_achievements_$userId') ??
+            const ['first_poop'],
+        stats: stats,
+        currentStreak: streaks['currentStreak'] ?? 0,
+        maxStreak: streaks['maxStreak'] ?? 0,
+        duelsCompleted: prefs.getInt('duels_completed_$userId') ?? 0,
+        kcoins: prefs.getInt('zen_kcoins_$userId') ?? 50,
+      );
+      for (final id in unlocked) {
+        await unlockAchievement(userId, id, event.displayName);
       }
-      if (currentStreak >= 7 || maxStreak >= 7) {
-        await unlockAchievement(userId, 'streak_7', username);
-      }
-      if (currentStreak >= 3 || maxStreak >= 3) {
-        await unlockAchievement(userId, 'streak_3', username);
-      }
-      if (currentStreak >= 30 || maxStreak >= 30) {
-        await unlockAchievement(userId, 'streak_30', username);
-      }
-      if (currentStreak >= 50 || maxStreak >= 50) {
-        await unlockAchievement(userId, 'streak_50', username);
-      }
-
-      // duel_master
-      int duelsCompleted = 0;
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        duelsCompleted = prefs.getInt('duels_completed_$userId') ?? 0;
-      } else {
-        duelsCompleted = userData['duelsCompleted'] as int? ?? 0;
-      }
-      if (duelsCompleted >= 5) {
-        await unlockAchievement(userId, 'duel_master', username);
-      }
-
-      // Logros Anuales de Larga Duración (se resetean al término del año)
-      final currentYear = DateTime.now().year;
-      final yearEventsCount = userEvs.where((e) => e.timestamp.year == currentYear).length;
-      if (yearEventsCount >= 100) {
-        await unlockAchievement(userId, 'year_poop_100', username);
-      }
-      if (yearEventsCount >= 200) {
-        await unlockAchievement(userId, 'year_poop_200', username);
-      }
-      if (yearEventsCount >= 300) {
-        await unlockAchievement(userId, 'year_poop_300', username);
-      }
-      if (yearEventsCount >= 400) {
-        await unlockAchievement(userId, 'year_poop_400', username);
-      }
-
-      // Nuevos Logros Variados de Larga Duración
-      final totalDurationSeconds = userEvs.fold(0, (acc, e) => acc + (e.duration ?? 0));
-      if (totalDurationSeconds >= 36000) { // 10 horas en segundos
-        await unlockAchievement(userId, 'time_marathoner_10h', username);
-      }
-
-      final outOfHomeCount = userEvs.where((e) => e.location != LocationTag.casa).length;
-      if (outOfHomeCount >= 50) {
-        await unlockAchievement(userId, 'out_of_home_50', username);
-      }
-
-      if (totalWeight >= 20000.0) { // 20 kg en gramos
-        await unlockAchievement(userId, 'heavy_weight_20kg', username);
-      }
-
-      final hoursSet = userEvs.map((e) => e.timestamp.hour).toSet();
-      if (hoursSet.length >= 12) {
-        await unlockAchievement(userId, 'all_day_active', username);
-      }
-
-      final currentMonthStr = '${event.timestamp.year}-${event.timestamp.month}';
-      final monthlyCount = userEvs.where((e) => '${e.timestamp.year}-${e.timestamp.month}' == currentMonthStr).length;
-      if (monthlyCount >= 50) {
-        await unlockAchievement(userId, 'monthly_poop_50', username);
-      }
-
-      // Nuevos logros variados de larga duración
-      final yearEvents = userEvs.where((e) => e.timestamp.year == currentYear).toList();
-      
-      // monthly_consistency_12 (Calendario Completo)
-      final monthsSet = yearEvents.map((e) => e.timestamp.month).toSet();
-      if (monthsSet.length >= 12) {
-        await unlockAchievement(userId, 'monthly_consistency_12', username);
-      }
-
-      // four_seasons (Las Cuatro Estaciones)
-      final seasons = yearEvents.map((e) {
-        final m = e.timestamp.month;
-        if (m >= 3 && m <= 5) return 'primavera';
-        if (m >= 6 && m <= 8) return 'verano';
-        if (m >= 9 && m <= 11) return 'otono';
-        return 'invierno';
-      }).toSet();
-      if (seasons.length >= 4) {
-        await unlockAchievement(userId, 'four_seasons', username);
-      }
-
-      // gps_nomad_30 (El GeoCagador Profesional)
-      if (distinctCoordinates.length >= 30) {
-        await unlockAchievement(userId, 'gps_nomad_30', username);
-      }
-
-      // year_active_days_100 (Constancia del Hábito)
-      final activeDaysSet = yearEvents.map((e) => '${e.timestamp.year}-${e.timestamp.month}-${e.timestamp.day}').toSet();
-      if (activeDaysSet.length >= 100) {
-        await unlockAchievement(userId, 'year_active_days_100', username);
-      }
-
-      // regularity_expert_100 (El Reloj de Cuco)
-      final Map<int, int> hourCounts = {};
-      for (var ev in userEvs) {
-        final hr = ev.timestamp.hour;
-        hourCounts[hr] = (hourCounts[hr] ?? 0) + 1;
-      }
-      final hasFavoriteHour100 = hourCounts.values.any((c) => c >= 100);
-      if (hasFavoriteHour100) {
-        await unlockAchievement(userId, 'regularity_expert_100', username);
-      }
-
-      // weight_titan_100kg (Excavador Continental)
-      if (totalWeight >= 100000.0) { // 100 kg en gramos
-        await unlockAchievement(userId, 'weight_titan_100kg', username);
-      }
-
     } catch (e) {
       debugPrint('Error al verificar logros: $e');
     }

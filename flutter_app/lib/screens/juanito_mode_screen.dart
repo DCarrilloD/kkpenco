@@ -140,7 +140,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
       'explosion.wav',
     ]).then((_) {
       debugPrint('Audios de Flame precargados con éxito.');
-    }).catchError((e) {
+    }).catchError((Object e) {
       // Precarga de SFX en segundo plano: si falla, los efectos simplemente no
       // sonarán; no tiene sentido interrumpir al usuario con un error.
       debugPrint('Error precargando audios de Flame: $e');

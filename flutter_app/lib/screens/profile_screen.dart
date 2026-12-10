@@ -197,7 +197,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     File? selectedImage;
     bool isEditing = false;
 
-    await showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF1E1E1E),
@@ -705,7 +705,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (mounted) {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (context) => const StatsPanelScreen()),
+              MaterialPageRoute<void>(builder: (context) => const StatsPanelScreen()),
             );
           }
           return;
@@ -738,7 +738,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // autenticado) y dejaba una contraseña hardcodeada dentro del APK.
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const StatsPanelScreen()),
+      MaterialPageRoute<void>(builder: (context) => const StatsPanelScreen()),
     );
   }
 
@@ -792,20 +792,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onViewNotifications: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
+                  MaterialPageRoute<void>(
                       builder: (context) => const NotificationSettingsScreen()),
                 );
               },
               onViewAchievements: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const AchievementsScreen()),
+                  MaterialPageRoute<void>(builder: (context) => const AchievementsScreen()),
                 ).then((_) => _loadProfileData());
               },
               onViewAdminPanel: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const AdminPanelScreen()),
+                  MaterialPageRoute<void>(builder: (context) => const AdminPanelScreen()),
                 ).then((_) => _loadProfileData());
               },
               onViewStats: _promptStatsPassword,

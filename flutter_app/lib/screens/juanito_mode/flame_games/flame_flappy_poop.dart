@@ -15,10 +15,10 @@ class FlappyPoopFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
   final bool hasLifeInsurance;
   final AchievementCategory? activeBuffCategory;
   
-  final Function(int) onGameOver;
-  final Function(int) onAddKcoins;
-  final Function(int) onScoreChanged;
-  final Function(int) onLevelChanged;
+  final void Function(int) onGameOver;
+  final void Function(int) onAddKcoins;
+  final void Function(int) onScoreChanged;
+  final void Function(int) onLevelChanged;
 
   late PoopPlayer player;
   late ParallaxBackground background;

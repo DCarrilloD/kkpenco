@@ -207,7 +207,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final isMe = msg.userId == currentUser.uid;
     final canDelete = isMe || _isAdmin;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) {
         return AlertDialog(

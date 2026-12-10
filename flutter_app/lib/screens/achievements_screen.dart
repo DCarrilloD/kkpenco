@@ -269,7 +269,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                                   _equipTitle(isEquipped ? null : ach.rewardTitle);
                                 } else if (!isUnlocked) {
                                   HapticFeedback.vibrate();
-                                  showDialog(
+                                  showDialog<void>(
                                     context: context,
                                     builder: (context) => AlertDialog(
                                       backgroundColor: const Color(0xFF1E1E1E),

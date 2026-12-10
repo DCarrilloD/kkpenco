@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 
@@ -67,7 +68,7 @@ Future<void> _handleMojonaTap() async {
   final armedValue = '$now';
   await HomeWidget.saveWidgetData<String>('mojonaArmedMillis', armedValue);
   await HomeWidget.updateWidget(androidName: 'MojonaWidgetProvider');
-  await Future.delayed(const Duration(milliseconds: 5500));
+  await Future<void>.delayed(const Duration(milliseconds: 5500));
   final current = await HomeWidget.getWidgetData<String>('mojonaArmedMillis');
   if (current == armedValue) {
     await HomeWidget.saveWidgetData<String>('mojonaArmedMillis', '');
@@ -262,6 +263,16 @@ void _startApp() {
   // antes de runApp, y solo con Firebase disponible (Android, no simulación).
   if (defaultTargetPlatform == TargetPlatform.android && !useMockData) {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+    // Crashlytics: errores de Flutter y asíncronos no capturados. En debug no
+    // se envía nada (solo se ven en consola).
+    final crashlytics = FirebaseCrashlytics.instance;
+    crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode);
+    FlutterError.onError = crashlytics.recordFlutterFatalError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      crashlytics.recordError(error, stack, fatal: true);
+      return true;
+    };
   }
 
   runApp(const KKpencoApp());
