@@ -18,3 +18,7 @@ venv.bak/
 # Artefactos de compilación Android exportados a la raíz
 *.aab
 *.apk
+
+# Material local que no forma parte de la app
+Skill/
+recursos/
