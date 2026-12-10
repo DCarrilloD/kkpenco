@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/error_messages.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
@@ -353,6 +354,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
           ),
         );
 
+        if (!mounted) return;
         setState(() {
           _latitude = position.latitude;
           _longitude = position.longitude;
@@ -371,6 +373,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
         
         // Intentar fallback por IP
         final ipLocation = await _getLocationByIP();
+        if (!mounted) return;
         if (ipLocation != null) {
           setState(() {
             _latitude = ipLocation['latitude'];
@@ -393,7 +396,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error de geolocalización: ${e.toString().replaceFirst('Exception: ', '')}'),
+            content: Text('Error de geolocalización: ${mensajeDeError(e)}'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -418,7 +421,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al abrir mapa: $e')),
+          SnackBar(content: Text('Error al abrir mapa: ${mensajeDeError(e)}')),
         );
       }
     }
@@ -499,7 +502,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al guardar: $e'),
+            content: Text('Error al guardar: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -550,7 +553,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al compartir en chat: $e'),
+            content: Text('Error al compartir en chat: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -639,7 +642,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al eliminar: ${e.toString().replaceFirst('Exception: ', '')}'),
+            content: Text('Error al eliminar: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -1152,7 +1155,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                               context,
                               MaterialPageRoute(builder: (context) => const JuanitoModeScreen()),
                             );
-                            if (duration != null) {
+                            if (duration != null && mounted) {
                               setState(() {
                                 _durationMinutes = duration.clamp(1.0, 60.0);
                               });

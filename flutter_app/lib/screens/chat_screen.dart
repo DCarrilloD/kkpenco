@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
+import '../utils/error_messages.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
@@ -128,7 +129,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al enviar mensaje: $e'),
+            content: Text('Error al enviar mensaje: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -173,7 +174,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al seleccionar imagen: $e'),
+            content: Text('Error al seleccionar imagen: ${mensajeDeError(e)}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -252,11 +253,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: () async {
+                    // `context` es el del diálogo, que se desmonta con el pop:
+                    // el aviso se pinta con el messenger de la pantalla.
+                    final messenger = ScaffoldMessenger.of(this.context);
                     Navigator.pop(context);
                     try {
                       await _dbService.deleteChatMessage(msg.id);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                      if (mounted) {
+                        messenger.showSnackBar(
                           const SnackBar(
                             content: Text('Mensaje eliminado correctamente.'),
                             backgroundColor: Colors.green,
@@ -264,10 +268,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         );
                       }
                     } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                      if (mounted) {
+                        messenger.showSnackBar(
                           SnackBar(
-                            content: Text('Error al eliminar mensaje: $e'),
+                            content: Text('Error al eliminar mensaje: ${mensajeDeError(e)}'),
                             backgroundColor: Colors.redAccent,
                           ),
                         );

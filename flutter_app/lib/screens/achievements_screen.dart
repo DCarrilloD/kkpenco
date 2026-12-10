@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../utils/error_messages.dart';
 import '../models/achievement.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
@@ -39,7 +40,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         final prefs = await _dbService.getSharedPreferences();
         final unlocked = prefs.getStringList('unlocked_achievements_${user.uid}') ?? ['first_poop']; // first_poop desbloqueado por defecto en mock
         final title = prefs.getString('equipped_title_${user.uid}');
-        
+
+        if (!mounted) return;
         setState(() {
           _unlockedIds = unlocked;
           _equippedTitle = title;
@@ -49,7 +51,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         final userData = await _dbService.getUserData(user.uid);
         final List<dynamic> achievements = userData['achievements'] ?? [];
         final title = userData['equippedTitle'] as String?;
-        
+
+        if (!mounted) return;
         setState(() {
           _unlockedIds = achievements.map((e) => e.toString()).toList();
           _equippedTitle = title;
@@ -58,9 +61,11 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     } catch (e) {
       debugPrint('Error al cargar logros: $e');
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -102,7 +107,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al equipar título: $e'),
+            content: Text('Error al equipar título: ${mensajeDeError(e)}'),
             backgroundColor: Colors.redAccent,
           ),
         );

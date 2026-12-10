@@ -118,6 +118,8 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
         }
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        // La app puede morir en segundo plano: guardar los K$ pendientes
+        _flushKcoins();
         _stopwatch.stop();
         _timer?.cancel();
         _audioPlayer.pause();
@@ -156,6 +158,8 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
 
   @override
   void dispose() {
+    // Salir del Modo Juanito a mitad de partida no debe perder los K$
+    _flushKcoins();
     WidgetsBinding.instance.removeObserver(this);
     JuanitoModeScreen.isMutedNotifier.removeListener(_handleMuteChanged);
     _timer?.cancel();
@@ -454,6 +458,31 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     }
   }
 
+  // K$ ganados en la partida en curso. Se acumulan en memoria y se guardan con
+  // UNA escritura al salir de la partida: antes era una escritura por moneda,
+  // y cada una refrescaba el ranking de todo el grupo.
+  int _pendingKcoins = 0;
+
+  void _onGameKcoins(int coins) {
+    if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
+    _pendingKcoins += coins;
+  }
+
+  Future<void> _flushKcoins() async {
+    if (_pendingKcoins <= 0) return;
+    final amount = _pendingKcoins;
+    _pendingKcoins = 0;
+    final user = _authService.currentUser;
+    if (user == null) return;
+    try {
+      await _dbService.addKcoins(user.uid, amount);
+    } catch (e) {
+      // Se reintentan en el siguiente volcado en vez de perder la partida
+      debugPrint('No se pudieron guardar $amount K\$: $e');
+      _pendingKcoins += amount;
+    }
+  }
+
   void _selectGame(ActiveGame game) {
     HapticFeedback.mediumImpact();
     _consumeOneTimePowerups(game);
@@ -461,10 +490,14 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
       _activeGame = game;
     });
     _updateMusicPlayback();
+    final saved = _flushKcoins();
     // Al volver al menú se refresca el perfil: los flags de power-ups gastados
-    // vuelven a false y el contador de K$ se actualiza
+    // vuelven a false y el contador de K$ se actualiza (tras guardar los de la
+    // partida; sin red no se espera más de 2 s, la caché ya los refleja)
     if (game == ActiveGame.selectMenu) {
-      _loadZenProfile();
+      saved.timeout(const Duration(seconds: 2), onTimeout: () {}).whenComplete(() {
+        if (mounted) _loadZenProfile();
+      });
     }
   }
 
@@ -675,11 +708,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               hasFeverMagnet: _hasFeverMagnet,
               activeBuffCategory: _activeBuffCategory,
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
-              onAddKcoins: (coins) {
-                if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
-                final user = _authService.currentUser;
-                if (user != null) _dbService.addKcoins(user.uid, coins);
-              },
+              onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('caca_catch', score),
             ),
           );
@@ -692,11 +721,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               hasLifeInsurance: _hasLifeInsurance,
               activeBuffCategory: _activeBuffCategory,
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
-              onAddKcoins: (coins) {
-                if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
-                final user = _authService.currentUser;
-                if (user != null) _dbService.addKcoins(user.uid, coins);
-              },
+              onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('flappy_poop', score),
             ),
           );
@@ -709,11 +734,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               hasInitialSoapShield: _hasInitialSoapShield,
               activeBuffCategory: _activeBuffCategory,
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
-              onAddKcoins: (coins) {
-                if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
-                final user = _authService.currentUser;
-                if (user != null) _dbService.addKcoins(user.uid, coins);
-              },
+              onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('toilet_jump', score),
             ),
           );
@@ -727,11 +748,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               hasLifeInsurance: _hasLifeInsurance,
               activeBuffCategory: _activeBuffCategory,
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
-              onAddKcoins: (coins) {
-                if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
-                final user = _authService.currentUser;
-                if (user != null) _dbService.addKcoins(user.uid, coins);
-              },
+              onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('poop_invaders', score),
             ),
           );

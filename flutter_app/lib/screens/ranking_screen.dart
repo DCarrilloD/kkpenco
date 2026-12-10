@@ -2,9 +2,16 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
+import '../utils/error_messages.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
 import 'heatmap_screen.dart';
+
+/// Inicial del avatar. `substring(0, 1)` reventaba con un nombre vacío y
+/// partía los emojis; `characters` respeta los grafemas.
+String _inicial(String? nombre) =>
+    (nombre == null || nombre.isEmpty) ? '?' : nombre.characters.first.toUpperCase();
+
 class RankingScreen extends StatefulWidget {
   const RankingScreen({super.key});
 
@@ -322,7 +329,7 @@ class _RankingScreenState extends State<RankingScreen> {
                                       radius: 18,
                                       backgroundColor: Colors.brown[700],
                                       child: Text(
-                                        user['username'].substring(0, 1).toUpperCase(),
+                                        _inicial(user['username'] as String?),
                                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                                       ),
                                     ),
@@ -448,7 +455,7 @@ class _RankingScreenState extends State<RankingScreen> {
                 radius: position == 1 ? 27 : 22,
                 backgroundColor: const Color(0xFF1E1E1E),
                 child: Text(
-                  username.substring(0, 1).toUpperCase(),
+                  _inicial(username),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: position == 1 ? 22 : 16,
@@ -573,7 +580,7 @@ class _RankingScreenState extends State<RankingScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al desafiar: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('Error al desafiar: ${mensajeDeError(e)}'), backgroundColor: Colors.redAccent),
         );
       }
     } finally {
@@ -603,7 +610,7 @@ class _RankingScreenState extends State<RankingScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al aceptar duelo: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('Error al aceptar duelo: ${mensajeDeError(e)}'), backgroundColor: Colors.redAccent),
         );
       }
     } finally {
@@ -630,7 +637,7 @@ class _RankingScreenState extends State<RankingScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al enviar empujón: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('Error al enviar empujón: ${mensajeDeError(e)}'), backgroundColor: Colors.redAccent),
         );
       }
     }

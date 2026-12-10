@@ -104,12 +104,19 @@ class DatabaseService {
 
   static bool _mockDataLoaded = false;
 
+  // Los ajustes de Firestore solo pueden fijarse una vez, antes del primer uso:
+  // antes se reasignaban en cada `DatabaseService()` y el error se tragaba.
+  static bool _firestoreSettingsApplied = false;
+
   DatabaseService() {
     // Configurar persistencia offline de Firestore
-    if (!useMockData && !kIsWeb) {
+    if (!useMockData && !kIsWeb && !_firestoreSettingsApplied) {
+      _firestoreSettingsApplied = true;
       try {
         _db.settings = const Settings(persistenceEnabled: true);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('No se pudieron aplicar los ajustes de Firestore: $e');
+      }
     }
     if (useMockData && !_mockDataLoaded) {
       _mockDataLoaded = true;
@@ -921,7 +928,13 @@ class DatabaseService {
         currentList.add(userId);
       }
 
-      reactionsData[emoji] = currentList;
+      // Sin reacciones de ese emoji se borra la clave (como en mock): una
+      // lista vacía pintaba un chip «👍 0» en el chat.
+      if (currentList.isEmpty) {
+        reactionsData.remove(emoji);
+      } else {
+        reactionsData[emoji] = currentList;
+      }
       transaction.update(docRef, {'reactions': reactionsData});
 
       if (isAdding) {

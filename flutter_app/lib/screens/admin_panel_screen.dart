@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/error_messages.dart';
 import '../services/database_service.dart';
 
 class AdminPanelScreen extends StatefulWidget {
@@ -46,7 +47,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            content: Text(mensajeDeError(e)),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -94,7 +95,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(e.toString()),
+              content: Text(mensajeDeError(e)),
               backgroundColor: Colors.redAccent,
             ),
           );
