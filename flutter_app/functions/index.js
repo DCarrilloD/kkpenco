@@ -12,11 +12,13 @@ const {
   onDocumentUpdated,
 } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { logger } = require("firebase-functions");
 const admin = require("firebase-admin");
 
 admin.initializeApp();
 const db = admin.firestore();
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const messaging = admin.messaging();
 
 // Defaults de preferencias IDÉNTICOS al cliente
@@ -103,6 +105,14 @@ async function allOtherUserUids(excludeUid) {
 exports.onEventCreated = onDocumentCreated("events/{eventId}", async (event) => {
   const data = event.data && event.data.data();
   if (!data) return;
+  // Registros antiguos (restaurar una copia, sincronización muy tardía): no
+  // son una KK «de ahora» y una copia de 500 KK mandaría 500 avisos.
+  // Las fechas futuras tampoco (simétrico).
+  const ts = data.timestamp;
+  if (ts && typeof ts.toMillis === "function" &&
+      Math.abs(Date.now() - ts.toMillis()) > 60 * 60 * 1000) {
+    return;
+  }
   const authorUid = data.userId;
   const username = data.username || "Alguien";
   const recipients = await allOtherUserUids(authorUid);
@@ -187,22 +197,32 @@ exports.deleteMyAccount = onCall(async (request) => {
   }
 
   try {
-    // 1. Referencias a borrar: eventos del usuario + monthly_stats + su doc
-    const eventsSnap = await db
-      .collection("events")
-      .where("userId", "==", uid)
-      .get();
-    const statsSnap = await db
-      .collection("users")
-      .doc(uid)
-      .collection("monthly_stats")
-      .get();
+    // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
+    // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
+    // los que participa, su indicador de «escribiendo» y su doc de usuario.
+    const [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap] =
+      await Promise.all([
+        db.collection("events").where("userId", "==", uid).get(),
+        db.collection("users").doc(uid).collection("monthly_stats").get(),
+        db.collection("chat").where("userId", "==", uid).get(),
+        db.collection("chat").where("senderUid", "==", uid).get(),
+        db.collection("duels").where("participants", "array-contains", uid).get(),
+      ]);
 
-    const refs = [
-      ...eventsSnap.docs.map((d) => d.ref),
-      ...statsSnap.docs.map((d) => d.ref),
-      db.collection("users").doc(uid),
-    ];
+    // Un Set evita borrar dos veces el mismo doc (dos consultas de chat)
+    const paths = new Set();
+    const refs = [];
+    const add = (ref) => {
+      if (!paths.has(ref.path)) {
+        paths.add(ref.path);
+        refs.push(ref);
+      }
+    };
+    [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
+      s.docs.forEach((d) => add(d.ref))
+    );
+    add(db.collection("typing").doc(uid));
+    add(db.collection("users").doc(uid));
 
     // 2. Borrado en lotes de 500 (límite de un batch de Firestore)
     for (let i = 0; i < refs.length; i += 500) {
@@ -226,7 +246,12 @@ exports.deleteMyAccount = onCall(async (request) => {
     // 4. Usuario de Auth, al final de todo
     await admin.auth().deleteUser(uid);
 
-    logger.info("Cuenta eliminada", { uid, events: eventsSnap.size });
+    logger.info("Cuenta eliminada", {
+      uid,
+      events: eventsSnap.size,
+      chat: chatSnap.size + systemChatSnap.size,
+      duels: duelsSnap.size,
+    });
     return { deletedEvents: eventsSnap.size };
   } catch (e) {
     logger.error("Fallo al eliminar la cuenta", { uid, error: e.message });
@@ -259,4 +284,227 @@ exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
     body,
     data: { type: "chat" },
   });
+});
+
+// 6) Restaurar una copia de seguridad (BUG-2). Desde el cliente era imposible
+// para un usuario normal: las reglas solo le dejan borrar eventos de menos de
+// 5 minutos. Aquí, con el Admin SDK, se validan y acotan los campos y se
+// sustituye el historial. Orden seguro: primero se escriben los nuevos y
+// después se borran los antiguos (leídos antes); si algo falla a medias
+// puede haber duplicados, pero nunca se pierde el historial, y reintentar lo
+// deja bien. Los contadores del doc del usuario (achStats, rachas...) los
+// recalcula el cliente, que tiene la lógica de logros.
+const MAX_BACKUP_EVENTS = 5000;
+
+function finiteNumber(v) {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+function shortString(v, max) {
+  return typeof v === "string" && v.trim().length > 0 ? v.slice(0, max) : null;
+}
+
+// Convierte un registro de la copia en un doc de `events` válido, o null si
+// no tiene una fecha creíble.
+function sanitizeBackupEvent(raw, uid, fallbackName) {
+  if (!raw || typeof raw !== "object") return null;
+  const ms = finiteNumber(raw.timestamp);
+  if (ms === null || ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 5 * 60 * 1000) {
+    return null;
+  }
+
+  const doc = {
+    userId: uid,
+    username: shortString(raw.username, 50) || fallbackName,
+    timestamp: Timestamp.fromMillis(ms),
+    consistency: shortString(raw.consistency, 40) || "Normal",
+    color: shortString(raw.color, 40) || "Marrón",
+    location: shortString(raw.location, 40) || "Casa",
+    difficulty: Math.round(clamp(finiteNumber(raw.difficulty) ?? 3, 1, 5)),
+    estimatedWeight: clamp(finiteNumber(raw.estimatedWeight) ?? 0, 0, 5000),
+  };
+  const duration = finiteNumber(raw.duration);
+  if (duration !== null) doc.duration = Math.round(clamp(duration, 0, 86400));
+  const notes = shortString(raw.notes, 500);
+  if (notes) doc.notes = notes;
+  const lat = finiteNumber(raw.latitude);
+  const lng = finiteNumber(raw.longitude);
+  if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    doc.latitude = lat;
+    doc.longitude = lng;
+  }
+  return doc;
+}
+
+exports.restoreBackup = onCall(
+  { timeoutSeconds: 300, memory: "512MiB" },
+  async (request) => {
+    const uid = request.auth && request.auth.uid;
+    if (!uid) {
+      throw new HttpsError(
+        "unauthenticated",
+        "Debes iniciar sesión para restaurar una copia."
+      );
+    }
+    const raw = request.data && request.data.events;
+    if (!Array.isArray(raw)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "La copia no contiene una lista de registros."
+      );
+    }
+    if (raw.length > MAX_BACKUP_EVENTS) {
+      throw new HttpsError(
+        "invalid-argument",
+        `La copia tiene demasiados registros (máximo ${MAX_BACKUP_EVENTS}).`
+      );
+    }
+
+    const userSnap = await db.collection("users").doc(uid).get();
+    const fallbackName = (userSnap.exists && userSnap.get("username")) || "Sin Nombre";
+    const docs = raw
+      .map((e) => sanitizeBackupEvent(e, uid, fallbackName))
+      .filter((d) => d !== null);
+
+    try {
+      const oldSnap = await db
+        .collection("events")
+        .where("userId", "==", uid)
+        .select()
+        .get();
+
+      // flush() resuelve aunque fallen operaciones sueltas: los fallos solo se
+      // ven en la promesa de cada escritura, así que se cuentan aquí. Si falla
+      // alguna escritura nueva, NO se borra el historial antiguo.
+      const writer = db.bulkWriter();
+      const countFailures = (promises) =>
+        Promise.all(promises.map((p) => p.then(() => 0, () => 1))).then(
+          (r) => r.reduce((a, b) => a + b, 0)
+        );
+
+      const created = docs.map((d) => writer.create(db.collection("events").doc(), d));
+      await writer.flush();
+      const createFailures = await countFailures(created);
+      if (createFailures > 0) {
+        await writer.close();
+        throw new Error(`${createFailures} registros no se pudieron escribir`);
+      }
+
+      const deleted = oldSnap.docs.map((d) => writer.delete(d.ref));
+      await writer.close();
+      const deleteFailures = await countFailures(deleted);
+
+      logger.info("Copia restaurada", {
+        uid,
+        restored: docs.length,
+        skipped: raw.length - docs.length,
+        replaced: oldSnap.size,
+        deleteFailures,
+      });
+      // Se devuelven los registros tal como quedaron guardados para que el
+      // cliente calcule los contadores con ellos y no con la copia sin sanear.
+      return {
+        restored: docs.length,
+        skipped: raw.length - docs.length,
+        events: docs.map((d) => ({ ...d, timestamp: d.timestamp.toMillis() })),
+      };
+    } catch (e) {
+      logger.error("Fallo al restaurar la copia", { uid, error: e.message });
+      throw new HttpsError(
+        "internal",
+        "No se pudo restaurar la copia. Inténtalo de nuevo."
+      );
+    }
+  }
+);
+
+// 7) Caducidad de duelos (BUG-5). Cierra los duelos activos cuyo plazo ya
+// venció (antes solo se cerraban si algún participante registraba otra KK) y
+// borra los retos que nadie aceptó en 7 días (no existe opción de rechazar).
+const PENDING_DUEL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+exports.closeExpiredDuels = onSchedule("every day 04:00", async () => {
+  const now = Date.now();
+  const [active, pending] = await Promise.all([
+    db.collection("duels").where("status", "==", "active").get(),
+    db.collection("duels").where("status", "==", "pending").get(),
+  ]);
+
+  let closed = 0;
+  for (const doc of active.docs) {
+    const end = doc.get("endDate");
+    if (!end || end.toMillis() > now) continue;
+
+    // Transacción: si un participante lo cerró justo ahora, no se cuenta dos
+    // veces el duelo completado.
+    const d = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      const data = snap.data();
+      if (!data || data.status !== "active") return null;
+      tx.update(doc.ref, {
+        status: "finished",
+        finishedAt: FieldValue.serverTimestamp(),
+      });
+      [data.challengerId, data.challengedId].forEach((uid) =>
+        tx.set(
+          db.collection("users").doc(uid),
+          { duelsCompleted: FieldValue.increment(1) },
+          { merge: true }
+        )
+      );
+      return data;
+    });
+    if (!d) continue;
+    closed++;
+
+    const ch = d.challengerCount || 0;
+    const cd = d.challengedCount || 0;
+    let winnerName = "Empate";
+    let winnerId = null;
+    if (ch > cd) {
+      winnerName = d.challengerName;
+      winnerId = d.challengerId;
+    } else if (cd > ch) {
+      winnerName = d.challengedName;
+      winnerId = d.challengedId;
+    }
+
+    // Mismo mensaje y logro que cuando lo cierra la app
+    const writes = [
+      db.collection("chat").add({
+        userId: "system",
+        username: "Duelo Finalizado 🏆",
+        content: `El duelo entre ${d.challengerName} y ${d.challengedName} ha terminado. ¡El ganador es: ${winnerName}! con un marcador de ${ch} a ${cd} 💩`,
+        timestamp: FieldValue.serverTimestamp(),
+        type: "system",
+        reactions: {},
+      }),
+    ];
+    if (winnerId) {
+      writes.push(
+        db
+          .collection("users")
+          .doc(winnerId)
+          .set({ achievements: FieldValue.arrayUnion("duelist") }, { merge: true })
+      );
+    }
+    await Promise.all(writes);
+  }
+
+  const stale = pending.docs.filter((doc) => {
+    const start = doc.get("startDate");
+    return start && now - start.toMillis() > PENDING_DUEL_TTL_MS;
+  });
+  // Precondición: si alguien lo aceptó entre la consulta y el borrado, el
+  // documento cambió y el borrado falla en vez de llevarse un duelo activo.
+  const results = await Promise.allSettled(
+    stale.map((doc) => doc.ref.delete({ lastUpdateTime: doc.updateTime }))
+  );
+  const deletedPending = results.filter((r) => r.status === "fulfilled").length;
+
+  logger.info("Duelos caducados", { closed, deletedPending });
 });

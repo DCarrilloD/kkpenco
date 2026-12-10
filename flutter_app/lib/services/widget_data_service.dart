@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:home_widget/home_widget.dart';
+import '../models/event.dart';
 import 'auth_service.dart';
 
 /// Decide si un toque rápido del widget debe ignorarse por ser un doble toque
@@ -125,8 +126,9 @@ class WidgetDataService {
       final monthCount = (monthCounts[monthKey] as num?)?.toInt() ?? 0;
       final lastPoop = (me['lastPoop'] as Timestamp?)?.toDate();
 
-      await HomeWidget.saveWidgetData<String>(
-          'streak', '${me['currentStreak'] ?? 0}');
+      final streak = KKEvent.displayStreak(
+          (me['currentStreak'] as num?)?.toInt() ?? 0, lastPoop);
+      await HomeWidget.saveWidgetData<String>('streak', '$streak');
       await HomeWidget.saveWidgetData<String>('todayCount', '$todayCount');
       await HomeWidget.saveWidgetData<String>('monthCount', '$monthCount');
       await HomeWidget.saveWidgetData<String>(

@@ -69,7 +69,7 @@ jobs:
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
 
   rules:
-    name: Tests de reglas de Firestore
+    name: Tests de reglas y Cloud Functions (emulador)
     runs-on: ubuntu-latest
 
     defaults:
@@ -92,10 +92,17 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: flutter_app/rules_tests/package-lock.json
+          cache-dependency-path: |
+            flutter_app/rules_tests/package-lock.json
+            flutter_app/functions/package-lock.json
 
       - name: Instalar dependencias
-        run: npm ci --prefix rules_tests
+        run: |
+          npm ci --prefix rules_tests
+          npm ci --prefix functions
 
       - name: Reglas contra el emulador
         run: npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
+
+      - name: Cloud Functions contra los emuladores
+        run: npx --yes firebase-tools@15 emulators:exec --only auth,firestore,functions,storage --project demo-kkpenco "npm --prefix rules_tests run test:functions"

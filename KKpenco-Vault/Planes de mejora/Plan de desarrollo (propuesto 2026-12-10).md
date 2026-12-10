@@ -123,6 +123,24 @@ Depende de D1, D3 y D4, y de los tests de reglas de la fase 2.
 
 **Validación:** en cada PR, la CI verde, la cobertura sin bajar y una prueba manual rápida.
 
+## Fase 8 · Incorporar Claude Code Game Studios (al terminar las fases 0-7)
+Petición del usuario (2026-12-10): incorporar el framework de `Skill/Claude-Code-Game-Studios` (v1.3.0, repo `Donchitos/Claude-Code-Game-Studios`, MIT) **cuando termine este plan**. Se deja para el final a propósito: activarlo antes interferiría con las fases en curso.
+
+**Qué es:** no es una skill suelta, sino un framework entero pensado para ser la raíz de un proyecto de juego:
+- 49 agentes (dirección creativa, diseño de economía, QA, especialistas de Godot, Unity y Unreal…) y 78 skills (`/prototype`, `/balance-check`, `/playtest-report`, `/sprint-plan`…).
+- 11 hooks: validan cada commit, push, lectura y escritura, y en cada inicio de sesión consultan la API de GitHub para buscar versiones nuevas.
+- Su propio `CLAUDE.md` con el protocolo «preguntar antes de escribir».
+- Una statusline y reglas de permisos.
+
+**Encaje con KKpenco:** solo da soporte a los motores Web (TypeScript/Vite), Godot, Unity y Unreal; **no a Flutter ni a Flame**. Lo que sí aporta a los minijuegos del Modo Juanito: diseño (GDD), balance de la economía de K$, prototipos jugables en el navegador, playtests y checklists de calidad.
+
+**Opciones (decidir al llegar):**
+- **a) Taller aparte (recomendada).** Usarlo como proyecto propio de Claude Code en una carpeta hermana para diseñar y prototipar minijuegos en web, y portar a Flame lo que guste. No toca la app, su CI ni las reglas de este repo.
+- **b) Dentro de este repo.** Fusionar su `.claude/` (agentes, skills, hooks, `settings.json`) y su `CLAUDE.md` con los del proyecto. Exige resolver conflictos: hooks frente a los de ECC (GateGuard), el modo «preguntar» frente al trabajo autónomo, y su estructura `design/`/`production/`/`src/` frente a `flutter_app/`. Además, `Skill/` está en `.gitignore`.
+- **c) Solo lo útil.** Copiar algunos agentes o skills (p. ej. `economy-designer`, `game-designer`, `/balance-check`, `/playtest-report`) a `.claude/` sin hooks ni `settings.json`.
+
+**Antes de activarlo:** revisar los 18 hooks y los 54 scripts, porque ejecutan bash en cada operación. Desactivar el chequeo de versiones (`updates.check=false`) si no se quiere que contacte con GitHub.
+
 ## Transversal · Validación en un dispositivo real
 Después de las fases 1, 3 y 5: la checklist E2E, los 5 widgets (4.4), los juegos y el plan B de Google (CAL-3).
 
