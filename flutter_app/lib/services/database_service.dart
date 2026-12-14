@@ -258,7 +258,10 @@ class DatabaseService {
   // resuelve hasta el ack del servidor; la UI usa escritura optimista (false),
   // pero el widget de escritorio debe esperar o su isolate de background
   // moriría con la escritura solo en la cola local.
-  Future<KKEvent> addEvent(KKEvent event, {bool waitForServerAck = false}) async {
+  Future<KKEvent> addEvent(KKEvent event, {bool waitForServerAck = false}) =>
+      _afterOwnWrite(() => _addEvent(event, waitForServerAck: waitForServerAck));
+
+  Future<KKEvent> _addEvent(KKEvent event, {required bool waitForServerAck}) async {
     if (useMockData) {
       // Agregar al mock local
       final newMockEvent = KKEvent(
@@ -462,7 +465,9 @@ class DatabaseService {
   }
 
   // Eliminar evento y actualizar contadores del usuario
-  Future<void> deleteEvent(KKEvent event) async {
+  Future<void> deleteEvent(KKEvent event) => _afterOwnWrite(() => _deleteEvent(event));
+
+  Future<void> _deleteEvent(KKEvent event) async {
     // Validar seguridad de usuario y tiempo límite de 5 minutos (excepto si es administrador)
     final currentUserId = AuthService().currentUser?.uid;
     final bool isAdmin = await isAdminUser(currentUserId);
@@ -756,6 +761,58 @@ class DatabaseService {
     }
     final snapshot = await query.get();
     return snapshot.docs.map((doc) => doc.data()).toList();
+  }
+
+  // REN-3: el heatmap y el panel de estadísticas comparten una caché en
+  // memoria de los eventos recientes del grupo. Antes cada apertura leía
+  // 1500-2000 docs; ahora una lectura sirve a ambas pantallas durante
+  // [_groupEventsTtl]. Registrar, borrar o restaurar KKs propias la invalida;
+  // las de los demás aparecen al caducar o con el botón de refrescar. Cerrar
+  // sesión también la vacía (AuthService.signOut).
+  static const int groupEventsLimit = 2000;
+  static const Duration _groupEventsTtl = Duration(minutes: 10);
+  static List<KKEvent>? _groupEventsCache;
+  static DateTime? _groupEventsCachedAt;
+  // Cambia con cada invalidación: una lectura que estaba en vuelo cuando se
+  // invalidó puede no incluir el cambio, así que no se guarda
+  static int _groupEventsGen = 0;
+
+  Future<List<KKEvent>> getRecentGroupEvents({bool forceRefresh = false}) async {
+    final cache = _groupEventsCache;
+    final cachedAt = _groupEventsCachedAt;
+    if (!forceRefresh && cache != null && cachedAt != null) {
+      final age = DateTime.now().difference(cachedAt);
+      // Un reloj que retrocede (edad negativa) también la da por caducada
+      if (!age.isNegative && age < _groupEventsTtl) return List.of(cache);
+    }
+    final gen = _groupEventsGen;
+    // getAllEvents ya tiene su rama mock: la caché funciona igual en ambos modos
+    final events = await getAllEvents(limit: groupEventsLimit);
+    if (gen == _groupEventsGen) {
+      _groupEventsCache = events;
+      _groupEventsCachedAt = DateTime.now();
+    }
+    return List.of(events);
+  }
+
+  @visibleForTesting
+  static bool get hasGroupEventsCache => _groupEventsCache != null;
+
+  static void invalidateGroupEventsCache() {
+    _groupEventsGen++;
+    _groupEventsCache = null;
+    _groupEventsCachedAt = null;
+  }
+
+  // Las escrituras propias invalidan la caché AL TERMINAR, bien o mal: así se
+  // descartan también las lecturas que estaban en vuelo mientras tanto, y las
+  // posteriores ya ven el cambio (Firestore aplica las escrituras locales).
+  static Future<T> _afterOwnWrite<T>(Future<T> Function() write) async {
+    try {
+      return await write();
+    } finally {
+      invalidateGroupEventsCache();
+    }
   }
 
   // Eventos de UN usuario (para el backup personal: exportar los del grupo
@@ -2168,7 +2225,10 @@ class DatabaseService {
   // (perfil) ya descarta los eventos cuyo userId original no sea el propio;
   // aquí además se generan SIEMPRE IDs nuevos: reutilizar los del JSON podía
   // chocar con (y sobreescribir) documentos de otros usuarios.
-  Future<void> importBackupEvents(String uid, String username, List<KKEvent> events) async {
+  Future<void> importBackupEvents(String uid, String username, List<KKEvent> events) =>
+      _afterOwnWrite(() => _importBackupEvents(uid, username, events));
+
+  Future<void> _importBackupEvents(String uid, String username, List<KKEvent> events) async {
     if (useMockData) {
       // 1. Eliminar eventos antiguos de mock del usuario
       _mockEvents.removeWhere((e) => e.userId == uid);

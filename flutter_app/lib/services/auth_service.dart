@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_user.dart';
 import '../utils/text_limits.dart';
+import 'database_service.dart';
 
 // Bandera global para simulación en plataformas no configuradas
 bool useMockData = false;
@@ -332,6 +333,9 @@ class AuthService {
 
   // Cerrar sesión
   Future<void> signOut() async {
+    // Los eventos del grupo cacheados no sobreviven a la sesión (también
+    // cubre el borrado de cuenta, que termina aquí)
+    DatabaseService.invalidateGroupEventsCache();
     if (useMockData) {
       _mockCurrentUser = null;
       _mockUserStreamController.add(null);

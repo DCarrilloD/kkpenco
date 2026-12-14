@@ -416,8 +416,11 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> with SingleTickerProviderStateMixin {
   int _currentIndex = 0;
-  int _previousIndex = 0;
   late final AnimationController _tabTransitionController;
+  late final CurvedAnimation _tabCurve;
+  late final Animation<double> _tabOpacity;
+  // La escala de partida depende del sentido del cambio (ver _switchTab)
+  Animation<double> _tabScale = const AlwaysStoppedAnimation<double>(1.0);
 
   // Solo las pestañas visitadas se montan; una vez montadas, el IndexedStack
   // las mantiene vivas (estado y streams persisten entre cambios de pestaña).
@@ -440,6 +443,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
       duration: const Duration(milliseconds: 320),
       value: 1.0,
     );
+    _tabCurve = CurvedAnimation(parent: _tabTransitionController, curve: Curves.easeOutCubic);
+    _tabOpacity = Tween<double>(begin: 0.35, end: 1.0).animate(_tabCurve);
     // Con sesión activa: pedir permiso de notificaciones y registrar el token
     // FCM del dispositivo para que las Cloud Functions puedan enviar avisos.
     _setupPushNotifications();
@@ -461,17 +466,24 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
     }
   }
 
+  // Zoom 3D sutil (3 %) sobre la pestaña entrante: se acerca si se avanza
+  // hacia la derecha y se aleja si se vuelve hacia la izquierda
+  void _switchTab(int index) {
+    final beginScale = index >= _currentIndex ? 1.03 : 0.97;
+    setState(() {
+      _currentIndex = index;
+      _builtTabs.add(index);
+      _tabScale = Tween<double>(begin: beginScale, end: 1.0).animate(_tabCurve);
+    });
+    _tabTransitionController.forward(from: 0.0);
+  }
+
   void _handleWidgetLaunch(Uri? uri) {
     if (uri == null || !mounted || uri.host != 'open') return;
 
     final tab = int.tryParse(uri.queryParameters['tab'] ?? '');
     if (tab != null && tab >= 0 && tab < _screens.length && tab != _currentIndex) {
-      setState(() {
-        _previousIndex = _currentIndex;
-        _currentIndex = tab;
-        _builtTabs.add(tab);
-      });
-      _tabTransitionController.forward(from: 0.0);
+      _switchTab(tab);
     }
 
     // Widget «El Trono»: abrir con el cronómetro ya en marcha. El instante de
@@ -494,6 +506,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
   @override
   void dispose() {
     _widgetClickSub?.cancel();
+    _tabCurve.dispose();
     _tabTransitionController.dispose();
     super.dispose();
   }
@@ -509,12 +522,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
       child: GestureDetector(
         onTap: () {
           if (_currentIndex == index) return;
-          setState(() {
-            _previousIndex = _currentIndex;
-            _currentIndex = index;
-            _builtTabs.add(index);
-          });
-          _tabTransitionController.forward(from: 0.0);
+          _switchTab(index);
         },
         behavior: HitTestBehavior.opaque,
         child: Padding(
@@ -558,32 +566,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
         children: [
           const _OfflineBanner(),
           Expanded(
-            child: AnimatedBuilder(
-              animation: _tabTransitionController,
-              builder: (context, child) {
-                // Escala premium sutil tridimensional (Zoom 3D refinado del 3%) sobre la
-                // pestaña entrante. El IndexedStack mantiene las pantallas montadas, así
-                // que cambiar de pestaña no re-suscribe streams ni relee Firestore.
-                final t = Curves.easeOutCubic.transform(_tabTransitionController.value);
-                final direction = _currentIndex >= _previousIndex ? 1.0 : -1.0;
-                final double beginScale = direction > 0 ? 1.03 : 0.97;
-                final double scale = beginScale + (1.0 - beginScale) * t;
-                final double opacity = (0.35 + 0.65 * t).clamp(0.0, 1.0);
-
-                return Opacity(
-                  opacity: opacity,
-                  child: Transform.scale(
-                    scale: scale,
-                    child: child,
+            // REN-6: FadeTransition y ScaleTransition animan la capa sin
+            // reconstruir nada en cada frame (antes, AnimatedBuilder + Opacity
+            // + Transform.scale), y el RepaintBoundary evita repintar las
+            // pantallas mientras cambia la escala. El IndexedStack mantiene las
+            // pantallas montadas, así que cambiar de pestaña no re-suscribe
+            // streams ni relee Firestore.
+            child: FadeTransition(
+              opacity: _tabOpacity,
+              child: ScaleTransition(
+                scale: _tabScale,
+                child: RepaintBoundary(
+                  child: IndexedStack(
+                    index: _currentIndex,
+                    children: [
+                      for (int i = 0; i < _screens.length; i++)
+                        _builtTabs.contains(i) ? _screens[i] : const SizedBox.shrink(),
+                    ],
                   ),
-                );
-              },
-              child: IndexedStack(
-                index: _currentIndex,
-                children: [
-                  for (int i = 0; i < _screens.length; i++)
-                    _builtTabs.contains(i) ? _screens[i] : const SizedBox.shrink(),
-                ],
+                ),
               ),
             ),
           ),
@@ -591,7 +592,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
       ),
       bottomNavigationBar: Container(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).padding.bottom + 12,
+          bottom: MediaQuery.paddingOf(context).bottom + 12,
           top: 12,
         ),
         decoration: const BoxDecoration(

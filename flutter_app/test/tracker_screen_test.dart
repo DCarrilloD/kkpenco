@@ -21,7 +21,9 @@ void main() {
 
     final boton = find.text('Registrar KK 💩');
     expect(boton, findsOneWidget);
+    // El CustomScrollView (REN-1) recoloca los slivers en el siguiente frame
     await tester.ensureVisible(boton);
+    await tester.pump();
     await tester.tap(boton);
     await tester.pumpAndSettle();
 
@@ -35,6 +37,7 @@ void main() {
     for (final etiqueta in ['Color Verde', 'Dificultad 5']) {
       final opcion = find.bySemanticsLabel(etiqueta);
       await tester.ensureVisible(opcion);
+      await tester.pump();
       await tester.tap(opcion);
       await tester.pumpAndSettle();
     }
@@ -42,6 +45,7 @@ void main() {
 
     final boton = find.text('Registrar KK 💩');
     await tester.ensureVisible(boton);
+    await tester.pump();
     await tester.tap(boton);
     await tester.pumpAndSettle();
 
@@ -51,5 +55,44 @@ void main() {
     expect(ultimo.color, PoopColor.verde);
     expect(ultimo.difficulty, 5);
     expect(ultimo.kcoinsReward, greaterThanOrEqualTo(20)); // 15 + 5 por dificultad
+  });
+
+  testWidgets('el historial solo construye las tarjetas visibles (REN-1)', (tester) async {
+    final uid = AuthService().currentUser!.uid;
+    await tester.runAsync(() async {
+      for (var i = 0; i < 15; i++) {
+        await DatabaseService().addEvent(KKEvent(
+          id: '',
+          userId: uid,
+          displayName: 'Ana',
+          timestamp: DateTime.now().subtract(Duration(days: i + 1)),
+          duration: 120,
+          consistency: Consistency.normal,
+          color: PoopColor.cafe,
+          location: LocationTag.casa,
+          difficulty: 3,
+          estimatedWeight: 100,
+        ));
+      }
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: TrackerScreen()));
+    await tester.pumpAndSettle();
+
+    final cabecera = find.text('Tu Historial Reciente');
+    await tester.ensureVisible(cabecera);
+    await tester.pump();
+    await tester.tap(cabecera);
+    await tester.pumpAndSettle();
+
+    // Hay al menos 15 KKs cargadas (la primera página entera).
+    // Bajar un poco para que asomen las primeras tarjetas
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Compartir en Chat'), findsWidgets);
+
+    // Montadas = visibles + margen de caché; nunca las 15 de golpe
+    final montadas = find.byTooltip('Compartir en Chat', skipOffstage: false);
+    expect(montadas.evaluate().length, lessThan(15));
   });
 }

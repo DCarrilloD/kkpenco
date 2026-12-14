@@ -81,14 +81,16 @@ class FlappyPoopFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
     }
   }
 
+  // Un solo generador para toda la partida (REN-4)
+  final Random _rand = Random();
+
   void _spawnPipe(double xPos) {
-    final rand = Random();
-    final gapY = 80.0 + rand.nextDouble() * (size.y - 250.0).clamp(100.0, 300.0);
-    
+    final gapY = 80.0 + _rand.nextDouble() * (size.y - 250.0).clamp(100.0, 300.0);
+
     final pipe = PipePair(
       gapY: gapY,
       gapHeight: 125.0,
-      hasStar: rand.nextDouble() < 0.40,
+      hasStar: _rand.nextDouble() < 0.40,
     );
     pipe.position = Vector2(xPos, 0);
     add(pipe);
@@ -199,25 +201,34 @@ class ParallaxBackground extends PositionComponent with HasGameReference<FlappyP
     canvas.drawPicture(_staticLayer!);
 
     // Estrellas lejanas
-    final starsRand = Random(123);
-    for (int i = 0; i < 20; i++) {
-      double sx = (starsRand.nextDouble() * game.size.x + bgX * 0.2) % game.size.x;
-      double sy = starsRand.nextDouble() * game.size.y;
-      double size = 0.5 + starsRand.nextDouble() * 1.0;
+    for (int i = 0; i < _stars.length; i++) {
+      final (fx, fy, size) = _stars[i];
+      double sx = (fx * game.size.x + bgX * 0.2) % game.size.x;
+      double sy = fy * game.size.y;
       double opacity = 0.2 + 0.8 * sin(_twinkleTime * 3.0 + i).abs();
-      canvas.drawCircle(Offset(sx, sy), size, Paint()..color = Colors.white.withAlpha((opacity * 255).toInt()));
+      _starPaint.color = Colors.white.withAlpha((opacity * 255).toInt());
+      canvas.drawCircle(Offset(sx, sy), size, _starPaint);
     }
 
     // Nubes con parallax
-    final cloudPaint = Paint()..color = Colors.white.withAlpha(22);
     for (int i = 0; i < 3; i++) {
       double cloudX = (bgX + (i * game.size.x / 1.5)) % (game.size.x + 120) - 60;
       double cloudY = 50.0 + (i * 40) % 100;
-      canvas.drawCircle(Offset(cloudX, cloudY), 24, cloudPaint);
-      canvas.drawCircle(Offset(cloudX + 14, cloudY - 4), 20, cloudPaint);
-      canvas.drawCircle(Offset(cloudX - 14, cloudY - 4), 20, cloudPaint);
+      canvas.drawCircle(Offset(cloudX, cloudY), 24, _cloudPaint);
+      canvas.drawCircle(Offset(cloudX + 14, cloudY - 4), 20, _cloudPaint);
+      canvas.drawCircle(Offset(cloudX - 14, cloudY - 4), 20, _cloudPaint);
     }
   }
+
+  // REN-4: antes se creaban un Random(123) y 20 Paint por frame. Las
+  // estrellas salen de la misma semilla (mismo cielo), calculadas una vez:
+  // (x e y como fracción de la pantalla, radio)
+  static final List<(double, double, double)> _stars = () {
+    final r = Random(123);
+    return List.generate(20, (_) => (r.nextDouble(), r.nextDouble(), 0.5 + r.nextDouble() * 1.0));
+  }();
+  static final Paint _starPaint = Paint();
+  static final Paint _cloudPaint = Paint()..color = Colors.white.withAlpha(22);
 }
 
 class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlameGame>, CollisionCallbacks {
@@ -275,18 +286,21 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
     }
   }
 
+  // Paints fijos compartidos (REN-4: antes se creaban en cada frame)
+  static final Paint _shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(70)..style = PaintingStyle.fill;
+  static final Paint _shieldBorderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2;
+  static final Paint _imagePaint = Paint();
+
   @override
   void render(Canvas canvas) {
     // Escudo
     if (hasShield) {
-      final shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(70)..style = PaintingStyle.fill;
-      final borderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2;
-      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, shieldPaint);
-      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, borderPaint);
+      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, _shieldPaint);
+      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, _shieldBorderPaint);
     }
-    
+
     if (cachedPoopImage != null) {
-      canvas.drawImage(cachedPoopImage!, Offset(size.x / 2 - 16, size.y / 2 - 16), Paint());
+      canvas.drawImage(cachedPoopImage!, Offset(size.x / 2 - 16, size.y / 2 - 16), _imagePaint);
     } else {
       PoopSkinDrawer.drawPoop(canvas, Offset(size.x / 2, size.y / 2), 32.0, skin: skin);
     }
@@ -420,31 +434,35 @@ class PipePair extends PositionComponent with HasGameReference<FlappyPoopFlameGa
     }
   }
 
+  // REN-4: sombra, contorno y brillo de la estrella también compartidos
+  static final Paint _shadowPaint = Paint()..color = Colors.black.withAlpha(50)..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()..color = const Color(0xFF14532D)..style = PaintingStyle.stroke..strokeWidth = 1.8;
+  static final Paint _starGlowPaint = Paint()
+    ..color = Colors.amber.withAlpha(80)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6);
+
   @override
   void render(Canvas canvas) {
-    final shadowPaint = Paint()..color = Colors.black.withAlpha(50)..style = PaintingStyle.fill;
-    final strokePaint = Paint()..color = const Color(0xFF14532D)..style = PaintingStyle.stroke..strokeWidth = 1.8;
-
     // Sombra
-    canvas.drawRect(Rect.fromLTWH(5, 0, width, gapY), shadowPaint);
-    canvas.drawRect(Rect.fromLTWH(5, gapY + gapHeight, width, height - (gapY + gapHeight)), shadowPaint);
+    canvas.drawRect(Rect.fromLTWH(5, 0, width, gapY), _shadowPaint);
+    canvas.drawRect(Rect.fromLTWH(5, gapY + gapHeight, width, height - (gapY + gapHeight)), _shadowPaint);
 
     // Tubería superior
     canvas.drawRect(Rect.fromLTWH(0, 0, width, gapY), _pipePaint);
     canvas.drawRect(Rect.fromLTWH(-3, gapY - 18, width + 6, 18), _rimPaint);
-    canvas.drawRect(Rect.fromLTWH(0, 0, width, gapY), strokePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY - 18, width + 6, 18), strokePaint);
+    canvas.drawRect(Rect.fromLTWH(0, 0, width, gapY), _strokePaint);
+    canvas.drawRect(Rect.fromLTWH(-3, gapY - 18, width + 6, 18), _strokePaint);
 
     // Tubería inferior
     canvas.drawRect(Rect.fromLTWH(0, gapY + gapHeight, width, height - (gapY + gapHeight)), _pipePaint);
     canvas.drawRect(Rect.fromLTWH(-3, gapY + gapHeight, width + 6, 18), _rimPaint);
-    canvas.drawRect(Rect.fromLTWH(0, gapY + gapHeight, width, height - (gapY + gapHeight)), strokePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY + gapHeight, width + 6, 18), strokePaint);
+    canvas.drawRect(Rect.fromLTWH(0, gapY + gapHeight, width, height - (gapY + gapHeight)), _strokePaint);
+    canvas.drawRect(Rect.fromLTWH(-3, gapY + gapHeight, width + 6, 18), _strokePaint);
 
     // Estrella
     if (hasStar && !starCollected) {
       final starCenter = Offset(width / 2, gapY + gapHeight / 2);
-      canvas.drawCircle(starCenter, 12, Paint()..color = Colors.amber.withAlpha(80)..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6));
+      canvas.drawCircle(starCenter, 12, _starGlowPaint);
       EmojiSprites.draw(canvas, '⭐', 20, starCenter);
     }
   }

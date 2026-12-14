@@ -80,39 +80,34 @@ class WidgetDataService {
     }
   }
 
-  /// Recalcula y publica todos los datos de los widgets con UNA query (el
-  /// ranking, que incluye el doc propio; racha y contadores salen de
-  /// `achStats`, mantenido por el batch de addEvent). Llamar al abrir la app
-  /// y tras registrar/borrar una KK.
+  /// Recalcula y publica todos los datos de los widgets con lecturas mínimas
+  /// (REN-5): el doc propio (racha y contadores salen de `achStats`,
+  /// mantenido por el batch de addEvent), el top 3 y un count() para la
+  /// posición. Antes leía 50 docs de `users` en cada refresco, y quien
+  /// quedaba fuera del top 50 no actualizaba sus widgets. Llamar al abrir la
+  /// app y tras registrar/borrar una KK.
   static Future<void> refresh() async {
     if (!_enabled) return;
     try {
       final uid = AuthService().currentUser?.uid;
       if (uid == null) return;
 
-      final snap = await FirebaseFirestore.instance
-          .collection('users')
-          .orderBy('poopCount', descending: true)
-          .limit(50)
-          .get();
-
-      Map<String, dynamic>? me;
-      int position = 0;
-      final top = <Map<String, dynamic>>[];
-      for (int i = 0; i < snap.docs.length; i++) {
-        final data = snap.docs[i].data();
-        if (i < 3) {
-          top.add({
-            'name': data['username'] ?? 'Anónimo',
-            'count': data['poopCount'] ?? 0,
-          });
-        }
-        if (snap.docs[i].id == uid) {
-          me = data;
-          position = i + 1;
-        }
-      }
+      final users = FirebaseFirestore.instance.collection('users');
+      // Doc propio y top 3 a la vez; sin red ambos salen de la caché local
+      final (meSnap, topSnap) = await (
+        users.doc(uid).get(),
+        users.orderBy('poopCount', descending: true).limit(3).get(),
+      ).wait;
+      final me = meSnap.data();
       if (me == null) return;
+
+      final top = [
+        for (final doc in topSnap.docs)
+          {
+            'name': doc.data()['username'] ?? 'Anónimo',
+            'count': doc.data()['poopCount'] ?? 0,
+          },
+      ];
 
       final now = DateTime.now();
       final achStats = (me['achStats'] as Map<String, dynamic>?) ?? {};
@@ -138,10 +133,25 @@ class WidgetDataService {
             'lastPoopMillis', '${lastPoop.millisecondsSinceEpoch}');
       }
       await HomeWidget.saveWidgetData<String>('lastStatus', 'ok');
-      await HomeWidget.saveWidgetData<String>('rankPosition', '$position');
       await HomeWidget.saveWidgetData<String>('rankTop', jsonEncode(top));
-
       await updateAllWidgets();
+
+      // Posición = 1 + los que tienen más KKs (los empates comparten puesto).
+      // Va al final y con timeout: count() necesita el servidor y no debe
+      // retrasar lo anterior (el isolate de background del widget dura poco).
+      // Si falla (p. ej. sin conexión), se conserva la posición anterior.
+      try {
+        final myCount = (me['poopCount'] as num?)?.toInt() ?? 0;
+        final ahead = await users
+            .where('poopCount', isGreaterThan: myCount)
+            .count()
+            .get()
+            .timeout(const Duration(seconds: 5));
+        await HomeWidget.saveWidgetData<String>('rankPosition', '${(ahead.count ?? 0) + 1}');
+        await updateAllWidgets();
+      } catch (e) {
+        debugPrint('Posición del widget no actualizada: $e');
+      }
     } catch (e) {
       // Los widgets son secundarios: un fallo aquí nunca debe romper la app.
       debugPrint('Error refrescando datos de widgets: $e');
