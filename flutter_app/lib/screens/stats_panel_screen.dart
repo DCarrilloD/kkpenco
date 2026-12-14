@@ -91,6 +91,8 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
       setState(() {
         _isLoading = true;
         _errorMessage = null;
+        // Al recargar, el gráfico mensual también vuelve a leer
+        _monthlyStats.clear();
       });
 
       // El panel agrega los eventos del grupo (por eso no se puede filtrar por

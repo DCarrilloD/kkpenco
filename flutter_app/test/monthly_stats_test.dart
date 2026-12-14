@@ -134,6 +134,22 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('con el texto al 200 % la etiqueta del pico no desborda', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: MonthlyEvolutionChart(
+              year: 2026,
+              stats: [MonthlyStat(month: '2026-03', count: 3, weightGrams: 500)],
+            ),
+          ),
+        ),
+      ));
+      expect(tester.takeException(), isNull);
+      expect(find.text('3'), findsOneWidget);
+    });
+
     testWidgets('sin registros en el periodo no pinta barras', (tester) async {
       await tester.pumpWidget(const MaterialApp(
         home: Scaffold(body: MonthlyEvolutionChart(year: 2020, stats: [])),

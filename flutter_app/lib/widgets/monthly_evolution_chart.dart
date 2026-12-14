@@ -25,6 +25,9 @@ class MonthlyEvolutionChart extends StatelessWidget {
   // sobre el fondo oscuro). Los textos van en gris o blanco, no en este color.
   static const Color _barColor = Color(0xFFFFA000);
   static const double _plotHeight = 96;
+  static const double _labelFontSize = 11;
+  // Alto de línea fijo para poder reservar el hueco exacto de la etiqueta
+  static const double _labelLineHeight = 1.2;
   static const List<String> _monthNames = [
     'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
     'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
@@ -59,6 +62,12 @@ class MonthlyEvolutionChart extends StatelessWidget {
     // Etiqueta directa solo en el mes más alto; el resto, en el tooltip
     final peak = months.indexWhere((m) => m.count == maxCount);
     final period = year != null ? 'Total $year' : 'Últimos 12 meses';
+    // Hueco encima de las barras para la etiqueta del pico (una línea) y su
+    // separación; crece con el tamaño de texto del sistema (accesibilidad)
+    final labelSlot = (MediaQuery.textScalerOf(context).scale(_labelFontSize) *
+                _labelLineHeight)
+            .ceilToDouble() +
+        2;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,8 +84,7 @@ class MonthlyEvolutionChart extends StatelessWidget {
           )
         else ...[
           SizedBox(
-            // Hueco encima para la etiqueta del mes más alto
-            height: _plotHeight + 18,
+            height: _plotHeight + labelSlot,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -125,9 +133,15 @@ class MonthlyEvolutionChart extends StatelessWidget {
               if (showValue) ...[
                 Text(
                   '${m.count}',
+                  // Siempre una línea: si no cabe en la columna, sobresale
+                  // por encima de las vecinas, que son más bajas
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: _labelFontSize,
+                    height: _labelLineHeight,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
