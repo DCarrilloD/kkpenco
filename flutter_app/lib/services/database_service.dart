@@ -82,7 +82,6 @@ class DatabaseService {
     ChatMessage(id: 'c3', userId: 'mock_uid', displayName: 'David', content: 'Jajaja qué locura, yo acabo de registrar una Jurásica.', timestamp: DateTime.now().subtract(const Duration(minutes: 5))),
   ];
 
-  static final _eventsStreamController = StreamController<List<KKEvent>>.broadcast();
   static final _rankingStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
   static final _chatStreamController = StreamController<List<ChatMessage>>.broadcast();
   
@@ -153,7 +152,6 @@ class DatabaseService {
           latitude: m['latitude'] != null ? (m['latitude'] as num).toDouble() : null,
           longitude: m['longitude'] != null ? (m['longitude'] as num).toDouble() : null,
         )));
-        _eventsStreamController.add(List.from(_mockEvents));
       }
 
       // Cargar Mensajes
@@ -280,7 +278,6 @@ class DatabaseService {
         longitude: KKEvent.roundCoordinate(event.longitude),
       );
       _mockEvents.insert(0, newMockEvent);
-      _eventsStreamController.add(List.from(_mockEvents));
 
       // Incrementar contador de ranking simulado
       for (var user in _mockRankings) {
@@ -493,7 +490,6 @@ class DatabaseService {
       final deleted = _mockEvents[mockIndex];
       final withEvent = _chronological(_mockEvents, event.userId);
       _mockEvents.removeAt(mockIndex);
-      _eventsStreamController.add(List.from(_mockEvents));
       final withoutEvent = _chronological(_mockEvents, event.userId);
 
       // Decrementar contador en rankings
@@ -728,24 +724,6 @@ class DatabaseService {
     } catch (e) {
       debugPrint('Error al retirar el punto de duelo: $e');
     }
-  }
-
-  // Obtener flujo de eventos del usuario actual
-  Stream<List<KKEvent>> getEvents(String userId) {
-    if (useMockData) {
-      Future.microtask(() => _eventsStreamController.add(List.from(_mockEvents)));
-      // Mismo filtro por usuario que la query real, para que Windows/mock no
-      // muestre el historial de todo el grupo.
-      return _eventsStreamController.stream.map(
-        (events) => events.where((e) => e.userId == userId).toList(),
-      );
-    }
-    return _eventsRef
-        .where('userId', isEqualTo: userId)
-        .orderBy('timestamp', descending: true)
-        .snapshots()
-        .map((snapshot) =>
-            snapshot.docs.map((doc) => doc.data()).toList());
   }
 
   // Obtener todos los eventos del grupo (SOLO para la exportación CSV de
@@ -1036,73 +1014,6 @@ class DatabaseService {
     } else {
       throw Exception("No tienes permisos para eliminar este mensaje.");
     }
-  }
-
-  // Actualizar los intentos y líderes de un reto de minijuego
-  Future<void> updateChallengeAttempts(String messageId, String userId, String username, int score) async {
-    if (useMockData) {
-      for (int i = 0; i < _mockChatMessages.length; i++) {
-        final msg = _mockChatMessages[i];
-        if (msg.id == messageId) {
-          final currentMeta = Map<String, dynamic>.from(msg.metadata ?? {});
-          final attempts = Map<String, dynamic>.from(currentMeta['attempts'] ?? {});
-          
-          final currentBest = attempts[userId] as int? ?? 0;
-          if (score > currentBest) {
-            attempts[userId] = score;
-          }
-          currentMeta['attempts'] = attempts;
-          
-          final challengerScore = currentMeta['targetScore'] as int? ?? 0;
-          final currentLeaderScore = currentMeta['leaderScore'] as int? ?? challengerScore;
-          if (score > currentLeaderScore) {
-            currentMeta['leaderName'] = username;
-            currentMeta['leaderScore'] = score;
-          }
-          
-          final updatedMsg = ChatMessage(
-            id: msg.id,
-            userId: msg.userId,
-            displayName: msg.displayName,
-            content: msg.content,
-            timestamp: msg.timestamp,
-            type: msg.type,
-            reactions: msg.reactions,
-            metadata: currentMeta,
-          );
-          _mockChatMessages[i] = updatedMsg;
-          _chatStreamController.add(List.from(_mockChatMessages));
-          _saveMockData();
-          break;
-        }
-      }
-      return;
-    }
-    
-    final docRef = _db.collection('chat').doc(messageId);
-    await _db.runTransaction((transaction) async {
-      final snap = await transaction.get(docRef);
-      if (!snap.exists) return;
-      
-      final data = snap.data() as Map<String, dynamic>;
-      final metadata = Map<String, dynamic>.from(data['metadata'] ?? {});
-      final attempts = Map<String, dynamic>.from(metadata['attempts'] ?? {});
-      
-      final currentBest = attempts[userId] as int? ?? 0;
-      if (score > currentBest) {
-        attempts[userId] = score;
-      }
-      metadata['attempts'] = attempts;
-      
-      final challengerScore = metadata['targetScore'] as int? ?? 0;
-      final currentLeaderScore = metadata['leaderScore'] as int? ?? challengerScore;
-      if (score > currentLeaderScore) {
-        metadata['leaderName'] = username;
-        metadata['leaderScore'] = score;
-      }
-      
-      transaction.update(docRef, {'metadata': metadata});
-    });
   }
 
   // --- REACCIONES ---
@@ -2197,7 +2108,6 @@ class DatabaseService {
 
     // 1. Eliminar eventos de mock
     _mockEvents.removeWhere((e) => e.userId == uid);
-    _eventsStreamController.add(List.from(_mockEvents));
 
     // 2. Eliminar rankings de mock
     _mockRankings.removeWhere((r) => r['uid'] == uid);
@@ -2260,7 +2170,6 @@ class DatabaseService {
       
       // Ordenar por fecha descendente
       _mockEvents.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      _eventsStreamController.add(List.from(_mockEvents));
 
       // 3. Recalcular contadores en rankings
       bool userRankingFound = false;
@@ -2448,7 +2357,6 @@ class DatabaseService {
           fixed++;
         }
       }
-      if (fixed > 0) _eventsStreamController.add(List.from(_mockEvents));
       return fixed;
     }
 

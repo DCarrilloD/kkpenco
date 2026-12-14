@@ -37,7 +37,7 @@ A global flag `useMockData` (declared in `lib/services/auth_service.dart`) switc
 
 ### State management and navigation
 
-Plain `StatefulWidget`s with services instantiated directly (`DatabaseService()`, `AuthService()` — they are cheap wrappers over singletons). Riverpod is a declared dependency and `lib/providers/auth_provider.dart` defines providers, but there is **no `ProviderScope`** in `main.dart` — Riverpod is effectively dormant; don't assume `ref` is available in widgets.
+Plain `StatefulWidget`s with services instantiated directly (`DatabaseService()`, `AuthService()` — they are cheap wrappers over singletons). There is no state-management library (the dormant Riverpod setup was removed in Phase 7).
 
 There is no router. `main.dart` contains `AuthWrapper` (login vs. main) and `MainNavigationScreen`, a 4-tab shell (Tracker, Ranking, COS Chat, Perfil) with a custom `AnimatedSwitcher` 3D scale/fade transition between tabs.
 
