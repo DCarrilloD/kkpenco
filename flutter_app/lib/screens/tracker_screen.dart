@@ -60,7 +60,9 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   bool _isAdmin = false;
 
   bool _isStopwatchRunning = false;
-  int _stopwatchSeconds = 0;
+  // REN-1: el tick de cada segundo solo reconstruye el botón del cronómetro
+  // (ValueListenableBuilder), no el build() entero del tracker
+  final ValueNotifier<int> _stopwatchSeconds = ValueNotifier<int>(0);
   Timer? _stopwatchTimer;
   // Instante de inicio (menos lo ya acumulado): los segundos se derivan del
   // reloj de pared para no perder el tiempo con la pantalla apagada
@@ -132,6 +134,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     TrackerScreen.tronoStartRequest.removeListener(_handleTronoRequest);
     WidgetsBinding.instance.removeObserver(this);
     _stopwatchTimer?.cancel();
+    _stopwatchSeconds.dispose();
     _scrollController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -141,16 +144,14 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   void _syncStopwatchSeconds() {
     final start = _stopwatchStart;
     if (start != null) {
-      _stopwatchSeconds = DateTime.now().difference(start).inSeconds;
+      _stopwatchSeconds.value = DateTime.now().difference(start).inSeconds;
     }
   }
 
   void _startStopwatchTicker() {
     _stopwatchTimer?.cancel();
     _stopwatchTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
-        setState(_syncStopwatchSeconds);
-      }
+      if (mounted) _syncStopwatchSeconds();
     });
   }
 
@@ -165,7 +166,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       }
     } else if (state == AppLifecycleState.resumed) {
       if (_isStopwatchRunning && _stopwatchTimer == null) {
-        setState(_syncStopwatchSeconds);
+        _syncStopwatchSeconds();
         _startStopwatchTicker();
       }
     }
@@ -447,7 +448,8 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
         await _refreshFreshLocation();
       }
 
-      final durationSecs = _stopwatchSeconds > 0 ? _stopwatchSeconds : (_durationMinutes * 60).toInt();
+      final stopwatchSecs = _stopwatchSeconds.value;
+      final durationSecs = stopwatchSecs > 0 ? stopwatchSecs : (_durationMinutes * 60).toInt();
 
       final newEvent = KKEvent(
         id: '', // El ID real lo genera addEvent (Firestore o mock)
@@ -479,7 +481,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
 
       _stopwatchTimer?.cancel();
       _isStopwatchRunning = false;
-      _stopwatchSeconds = 0;
+      _stopwatchSeconds.value = 0;
       _stopwatchStart = null;
       _notesController.clear();
       setState(() {
@@ -867,6 +869,73 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     );
   }
 
+  Widget _buildStopwatchButton(int seconds) {
+    final hasTime = seconds > 0;
+    final Color accent = _isStopwatchRunning
+        ? Colors.redAccent
+        : (hasTime ? Colors.greenAccent : Colors.grey);
+    return GestureDetector(
+      onTap: () {
+        if (_isStopwatchRunning) {
+          HapticFeedback.heavyImpact();
+          _stopwatchTimer?.cancel();
+          setState(() {
+            _syncStopwatchSeconds();
+            _isStopwatchRunning = false;
+            _stopwatchStart = null;
+          });
+        } else {
+          HapticFeedback.mediumImpact();
+          setState(() {
+            _isStopwatchRunning = true;
+            // Reanudar conservando los segundos ya acumulados
+            _stopwatchStart = DateTime.now().subtract(Duration(seconds: _stopwatchSeconds.value));
+          });
+          _startStopwatchTicker();
+        }
+      },
+      onLongPress: () {
+        // Resetear cronómetro si se mantiene pulsado
+        if (!_isStopwatchRunning && _stopwatchSeconds.value > 0) {
+          HapticFeedback.vibrate();
+          _stopwatchSeconds.value = 0;
+        }
+      },
+      child: Container(
+        height: 60,
+        decoration: BoxDecoration(
+          color: _isStopwatchRunning ? Colors.redAccent.withAlpha(50) : (hasTime ? Colors.greenAccent.withAlpha(20) : const Color(0xFF1E1E1E)),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _isStopwatchRunning ? Colors.redAccent : (hasTime ? Colors.greenAccent : Colors.white12),
+            width: 1.5,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              _isStopwatchRunning ? Icons.stop_rounded : (hasTime ? Icons.play_arrow_rounded : Icons.timer_rounded),
+              color: accent,
+              size: 20,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hasTime
+                  ? '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}'
+                  : 'Cronometrar',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   IconData _getLocationIcon(LocationTag location) {
     switch (location) {
       case LocationTag.casa:
@@ -889,15 +958,20 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     final user = _authService.currentUser;
     if (user == null) return const Center(child: CircularProgressIndicator());
 
+    // REN-1: el historial va en un SliverList perezoso (antes era un ListView
+    // shrinkWrap dentro de un SingleChildScrollView que construía todas las
+    // tarjetas cargadas)
+    final showHistoryList = _isHistoryExpanded && !(_eventsList.isEmpty && !_loadingHistory);
+
     return ResponsiveLayout(
       child: Scaffold(
         backgroundColor: const Color(0xFF000000),
-        body: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(16.0),
+        body: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -905,7 +979,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                       padding: const EdgeInsets.only(top: 24.0),
                       child: Image.asset(
                         'assets/images/tracker_logo.png',
-                        height: MediaQuery.of(context).size.height * 0.30,
+                        height: MediaQuery.sizeOf(context).height * 0.30,
                         fit: BoxFit.contain,
                         filterQuality: FilterQuality.high,
                         isAntiAlias: true,
@@ -1068,67 +1142,9 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                       const SizedBox(width: 12),
                       Expanded(
                         flex: 1,
-                        child: GestureDetector(
-                          onTap: () {
-                            if (_isStopwatchRunning) {
-                              HapticFeedback.heavyImpact();
-                              _stopwatchTimer?.cancel();
-                              setState(() {
-                                _syncStopwatchSeconds();
-                                _isStopwatchRunning = false;
-                                _stopwatchStart = null;
-                              });
-                            } else {
-                              HapticFeedback.mediumImpact();
-                              setState(() {
-                                _isStopwatchRunning = true;
-                                // Reanudar conservando los segundos ya acumulados
-                                _stopwatchStart = DateTime.now().subtract(Duration(seconds: _stopwatchSeconds));
-                              });
-                              _startStopwatchTicker();
-                            }
-                          },
-                          onLongPress: () {
-                            // Resetear cronómetro si se mantiene pulsado
-                            if (!_isStopwatchRunning && _stopwatchSeconds > 0) {
-                              HapticFeedback.vibrate();
-                              setState(() {
-                                _stopwatchSeconds = 0;
-                              });
-                            }
-                          },
-                          child: Container(
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: _isStopwatchRunning ? Colors.redAccent.withAlpha(50) : (_stopwatchSeconds > 0 ? Colors.greenAccent.withAlpha(20) : const Color(0xFF1E1E1E)),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: _isStopwatchRunning ? Colors.redAccent : (_stopwatchSeconds > 0 ? Colors.greenAccent : Colors.white12),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  _isStopwatchRunning ? Icons.stop_rounded : (_stopwatchSeconds > 0 ? Icons.play_arrow_rounded : Icons.timer_rounded),
-                                  color: _isStopwatchRunning ? Colors.redAccent : (_stopwatchSeconds > 0 ? Colors.greenAccent : Colors.grey),
-                                  size: 20,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _stopwatchSeconds > 0 
-                                      ? '${(_stopwatchSeconds ~/ 60).toString().padLeft(2, '0')}:${(_stopwatchSeconds % 60).toString().padLeft(2, '0')}'
-                                      : 'Cronometrar',
-                                  style: TextStyle(
-                                    color: _isStopwatchRunning ? Colors.redAccent : (_stopwatchSeconds > 0 ? Colors.greenAccent : Colors.grey),
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: _stopwatchSeconds,
+                          builder: (context, seconds, _) => _buildStopwatchButton(seconds),
                         ),
                       ),
                     ],
@@ -1355,7 +1371,6 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
 
                   if (_isHistoryExpanded) ...[
                     const SizedBox(height: 18),
-                    // Historial paginado con scroll
                     if (_eventsList.isEmpty && !_loadingHistory)
                       Container(
                         padding: const EdgeInsets.all(24),
@@ -1368,177 +1383,198 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                           style: TextStyle(color: Colors.grey[500]),
                           textAlign: TextAlign.center,
                         ),
-                      )
-                  else
-                    ListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _eventsList.length + (_hasMore ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index == _eventsList.length) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(child: CircularProgressIndicator(color: Colors.brown)),
-                          );
-                        }
-
-                        final event = _eventsList[index];
-                        Color indicatorColor;
-                        IconData indicatorIcon;
-
-                        switch (event.consistency) {
-                          case Consistency.cabra:
-                            indicatorColor = Colors.brown;
-                            indicatorIcon = Icons.scatter_plot_rounded;
-                            break;
-                          case Consistency.normal:
-                            indicatorColor = Colors.green;
-                            indicatorIcon = Icons.check_circle_outline_rounded;
-                            break;
-                          case Consistency.jurasica:
-                            indicatorColor = Colors.orange;
-                            indicatorIcon = Icons.terrain_rounded;
-                            break;
-                          case Consistency.espurruteo:
-                            indicatorColor = Colors.blue;
-                            indicatorIcon = Icons.water_drop_rounded;
-                            break;
-                        }
-
-                        final locIcon = _getLocationIcon(event.location);
-
-                        return Card(
-                          color: const Color(0xFF1E1E1E),
-                          margin: const EdgeInsets.only(bottom: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Fila superior (Consistencia + Fecha + Compartir + GPS)
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Icon(indicatorIcon, color: indicatorColor, size: 20),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          event.consistency.displayName,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Row(
-                                      children: [
-                                        Text(
-                                          DateFormat('dd MMM yyyy, HH:mm').format(event.timestamp),
-                                          style: TextStyle(color: Colors.grey[500], fontSize: 12),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        if (event.latitude != null && event.longitude != null) ...[
-                                          IconButton(
-                                            icon: const Icon(Icons.map_rounded, size: 16, color: Colors.greenAccent),
-                                            tooltip: 'Ver en Mapa',
-                                            constraints: const BoxConstraints(),
-                                            padding: EdgeInsets.zero,
-                                            onPressed: () => _launchMap(event.latitude!, event.longitude!),
-                                          ),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        IconButton(
-                                          icon: const Icon(Icons.share_rounded, size: 16, color: Colors.grey),
-                                          tooltip: 'Compartir en Chat',
-                                          constraints: const BoxConstraints(),
-                                          padding: EdgeInsets.zero,
-                                          onPressed: () => _sharePoopToChat(event),
-                                        ),
-                                        if (event.userId == user.uid &&
-                                            DateTime.now().difference(event.timestamp).inMinutes < 5) ...[
-                                          const SizedBox(width: 8),
-                                          IconButton(
-                                            icon: const Icon(Icons.close_rounded, size: 16, color: Colors.redAccent),
-                                            tooltip: 'Eliminar Registro',
-                                            constraints: const BoxConstraints(),
-                                            padding: EdgeInsets.zero,
-                                            onPressed: () => _deletePoopEvent(event),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Grid de detalles (Color, Lugar, Esfuerzo, Peso)
-                                Wrap(
-                                  spacing: 16,
-                                  runSpacing: 8,
-                                  children: [
-                                    // Peso
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(Icons.scale_rounded, color: Colors.grey, size: 16),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '${event.estimatedWeight} g (est)',
-                                          style: const TextStyle(color: Colors.white70, fontSize: 13),
-                                        ),
-                                      ],
-                                    ),
-                                    // Lugar
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(locIcon, color: Colors.grey, size: 16),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          event.location.displayName,
-                                          style: const TextStyle(color: Colors.white70, fontSize: 13),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-
-                                if (event.duration != null) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Duración en el trono: ${(event.duration! / 60).round()} min',
-                                    style: TextStyle(color: Colors.grey[400], fontSize: 13),
-                                  ),
-                                ],
-                                if (event.notes != null && event.notes!.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Observaciones: ${event.notes}',
-                                    style: TextStyle(
-                                      color: Colors.grey[400],
-                                      fontStyle: FontStyle.italic,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                      ),
                   ],
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+            // Historial paginado: solo se construyen las tarjetas visibles
+            if (showHistoryList)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: _eventsList.length + (_hasMore ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index == _eventsList.length) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(child: CircularProgressIndicator(color: Colors.brown)),
+                      );
+                    }
+                    final event = _eventsList[index];
+                    return _HistoryEventCard(
+                      event: event,
+                      locationIcon: _getLocationIcon(event.location),
+                      canDelete: event.userId == user.uid &&
+                          DateTime.now().difference(event.timestamp).inMinutes < 5,
+                      onShowMap: event.latitude != null && event.longitude != null
+                          ? () => _launchMap(event.latitude!, event.longitude!)
+                          : null,
+                      onShare: () => _sharePoopToChat(event),
+                      onDelete: () => _deletePoopEvent(event),
+                    );
+                  },
+                ),
+              ),
+            const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta de una KK del historial (REN-1): widget propio para que el
+/// SliverList construya cada tarjeta por separado y sus partes fijas sean const.
+class _HistoryEventCard extends StatelessWidget {
+  const _HistoryEventCard({
+    required this.event,
+    required this.locationIcon,
+    required this.canDelete,
+    required this.onShowMap,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  final KKEvent event;
+  final IconData locationIcon;
+  final bool canDelete;
+  final VoidCallback? onShowMap;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  static final DateFormat _dateFormat = DateFormat('dd MMM yyyy, HH:mm');
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color indicatorColor, IconData indicatorIcon) = switch (event.consistency) {
+      Consistency.cabra => (Colors.brown, Icons.scatter_plot_rounded),
+      Consistency.normal => (Colors.green, Icons.check_circle_outline_rounded),
+      Consistency.jurasica => (Colors.orange, Icons.terrain_rounded),
+      Consistency.espurruteo => (Colors.blue, Icons.water_drop_rounded),
+    };
+
+    return Card(
+      color: const Color(0xFF1E1E1E),
+      margin: const EdgeInsets.only(bottom: 18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Fila superior (Consistencia + Fecha + Compartir + GPS)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(indicatorIcon, color: indicatorColor, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      event.consistency.displayName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Text(
+                      _dateFormat.format(event.timestamp),
+                      style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                    ),
+                    const SizedBox(width: 12),
+                    if (onShowMap != null) ...[
+                      IconButton(
+                        icon: const Icon(Icons.map_rounded, size: 16, color: Colors.greenAccent),
+                        tooltip: 'Ver en Mapa',
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        onPressed: onShowMap,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    IconButton(
+                      icon: const Icon(Icons.share_rounded, size: 16, color: Colors.grey),
+                      tooltip: 'Compartir en Chat',
+                      constraints: const BoxConstraints(),
+                      padding: EdgeInsets.zero,
+                      onPressed: onShare,
+                    ),
+                    if (canDelete) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 16, color: Colors.redAccent),
+                        tooltip: 'Eliminar Registro',
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        onPressed: onDelete,
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Grid de detalles (Lugar y Peso)
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                // Peso
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.scale_rounded, color: Colors.grey, size: 16),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${event.estimatedWeight} g (est)',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
+                ),
+                // Lugar
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(locationIcon, color: Colors.grey, size: 16),
+                    const SizedBox(width: 4),
+                    Text(
+                      event.location.displayName,
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+
+            if (event.duration != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Duración en el trono: ${(event.duration! / 60).round()} min',
+                style: TextStyle(color: Colors.grey[400], fontSize: 13),
+              ),
+            ],
+            if (event.notes != null && event.notes!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Observaciones: ${event.notes}',
+                style: TextStyle(
+                  color: Colors.grey[400],
+                  fontStyle: FontStyle.italic,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
