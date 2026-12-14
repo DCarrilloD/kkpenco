@@ -86,9 +86,6 @@ class DatabaseService {
   
   static final List<Map<String, dynamic>> _mockDuels = [];
   static final _duelsStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
-  
-  static final _achievementUnlockedStreamController = StreamController<String>.broadcast();
-  static Stream<String> get onAchievementUnlocked => _achievementUnlockedStreamController.stream;
 
   // Presencia de escritura
   static final Map<String, String> _mockTypingUsers = {};
@@ -391,14 +388,6 @@ class DatabaseService {
       'month': monthStr,
     }, SetOptions(merge: true));
 
-    // Notificar los logros desbloqueados para el popup de la UI (optimista: la
-    // escritura ya está encolada y visible localmente).
-    void emitUnlocked() {
-      for (final id in unlockedAchievements) {
-        _achievementUnlockedStreamController.add(id);
-      }
-    }
-
     // Lógica secundaria: solo el recuento de duelos activos (consulta la
     // colección `duels`). Los logros ya van resueltos en el batch.
     Future<void> runSecondaryLogic() async {
@@ -407,7 +396,6 @@ class DatabaseService {
 
     if (waitForServerAck) {
       await batch.commit();
-      emitUnlocked();
       await runSecondaryLogic();
     } else {
       // Escritura optimista: la persistencia deja la escritura encolada y
@@ -415,7 +403,6 @@ class DatabaseService {
       unawaited(batch.commit().catchError((Object e) {
         debugPrint('Error al confirmar el guardado del evento: $e');
       }));
-      emitUnlocked();
       unawaited(runSecondaryLogic().catchError((Object e) {
         debugPrint('Error en la lógica secundaria de addEvent: $e');
       }));
@@ -1650,8 +1637,6 @@ class DatabaseService {
         if (!list.contains(achievementId)) {
           list.add(achievementId);
           await prefs.setStringList(key, list);
-          
-          _achievementUnlockedStreamController.add(achievementId);
         }
         return;
       }
@@ -1663,8 +1648,6 @@ class DatabaseService {
         await userRef.set({
           'achievements': FieldValue.arrayUnion([achievementId]),
         }, SetOptions(merge: true));
-
-        _achievementUnlockedStreamController.add(achievementId);
       }
     } catch (e) {
       debugPrint('Error al desbloquear logro: $e');
