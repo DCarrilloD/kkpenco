@@ -37,6 +37,10 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
 
   Consistency _selectedConsistency = Consistency.normal;
   LocationTag _selectedLocation = LocationTag.casa;
+  // BUG-8 (D2a): sin elegirlos, poop_rainbow, perfect_attendance y
+  // hard_worker eran inalcanzables y el +5 K$ de dificultad no existía
+  PoopColor _selectedColor = PoopColor.cafe;
+  int _difficulty = 3;
   double _durationMinutes = 5.0; // Valor por defecto
   bool _isLoading = false;
 
@@ -452,13 +456,13 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
         timestamp: DateTime.now(),
         duration: durationSecs,
         consistency: _selectedConsistency,
-        color: PoopColor.cafe,
+        color: _selectedColor,
         location: _selectedLocation,
-        difficulty: 3,
+        difficulty: _difficulty,
         estimatedWeight: KKEvent.calculateWeight(
           consistency: _selectedConsistency,
           durationSeconds: durationSecs,
-          difficulty: 3,
+          difficulty: _difficulty,
         ),
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
         latitude: _latitude,
@@ -481,6 +485,8 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
       setState(() {
         _selectedConsistency = Consistency.normal;
         _selectedLocation = LocationTag.casa;
+        _selectedColor = PoopColor.cafe;
+        _difficulty = 3;
         _durationMinutes = 5.0;
         _latitude = null;
         _longitude = null;
@@ -699,7 +705,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'Una mayor dificultad añadirá un bonus a los gramos finales.',
+                  'Una mayor dificultad añadirá un bonus a los gramos finales, y con 4 o 5 ganas 5 KKKoins extra. Hay logros por los colores y por las rachas de dificultad.',
                   style: TextStyle(color: Colors.white70, fontSize: 14),
                 ),
                 SizedBox(height: 12),
@@ -778,6 +784,83 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   }
 
 
+
+  static const Map<PoopColor, Color> _swatches = {
+    PoopColor.cafe: Color(0xFF6D4C41),
+    PoopColor.amarillo: Color(0xFFFBC02D),
+    PoopColor.verde: Color(0xFF558B2F),
+    PoopColor.negro: Color(0xFF212121),
+    PoopColor.rojo: Color(0xFFC62828),
+    PoopColor.arcilla: Color(0xFFD7CCC8),
+  };
+
+  Widget _buildColorDot(PoopColor color) {
+    final isSelected = _selectedColor == color;
+    return Semantics(
+      label: 'Color ${color.displayName}',
+      selected: isSelected,
+      button: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          setState(() => _selectedColor = color);
+        },
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: _swatches[color],
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isSelected ? Colors.white : Colors.white24,
+              width: isSelected ? 3 : 1,
+            ),
+          ),
+          child: isSelected
+              ? Icon(Icons.check_rounded,
+                  size: 20,
+                  color: color == PoopColor.amarillo || color == PoopColor.arcilla
+                      ? Colors.black87
+                      : Colors.white)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDifficultyChip(int level) {
+    final isSelected = _difficulty == level;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          setState(() => _difficulty = level);
+        },
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.brown[900]?.withAlpha(102) : const Color(0xFF1E1E1E),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected ? Colors.brown[400]! : Colors.transparent,
+              width: 1.5,
+            ),
+          ),
+          child: Text(
+            '$level',
+            textAlign: TextAlign.center,
+            semanticsLabel: 'Dificultad $level',
+            style: TextStyle(
+              color: isSelected ? Colors.white : Colors.grey[500],
+              fontSize: 16,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   IconData _getLocationIcon(LocationTag location) {
     switch (location) {
@@ -907,6 +990,29 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                         ),
                       );
                     }).toList(),
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Selector de Color
+                  Text(
+                    'Color · ${_selectedColor.displayName}',
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: PoopColor.values.map(_buildColorDot).toList(),
+                  ),
+                  const SizedBox(height: 28),
+
+                  // Selector de Dificultad (1 = sin esfuerzo, 5 = épica)
+                  Text(
+                    'Dificultad · $_difficulty${_difficulty >= 4 ? '  (+5 K\$)' : ''}',
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [for (var d = 1; d <= 5; d++) _buildDifficultyChip(d)],
                   ),
                   const SizedBox(height: 28),
 
