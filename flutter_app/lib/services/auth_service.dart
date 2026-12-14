@@ -351,24 +351,20 @@ class AuthService {
 
   // Cambiar contraseña
   // Cambiar Email
+  /// [currentPassword] es null en las cuentas sin contraseña (Google).
   Future<void> changeEmail({
-    required String currentPassword,
+    required String? currentPassword,
     required String newEmail,
   }) async {
     if (useMockData) {
       return;
     }
     final user = _auth.currentUser;
-    if (user == null || user.email == null) {
+    if (user == null) {
       throw Exception('Usuario no autenticado.');
     }
 
-    // Reautenticar al usuario
-    final cred = EmailAuthProvider.credential(
-      email: user.email!,
-      password: currentPassword,
-    );
-    await user.reauthenticateWithCredential(cred);
+    await reauthenticate(currentPassword);
 
     // Actualizar email vía verificación: Firebase envía un correo de confirmación
     // al nuevo email y el cambio se aplica al pulsar el enlace.
@@ -469,13 +465,31 @@ class AuthService {
     await user.updatePassword(newPassword);
   }
 
-  Future<void> reauthenticate(String password) async {
+  /// Si la cuenta entra con contraseña. Las de Google no tienen (BUG-3): se
+  /// reautentican con Google y no pueden cambiar la contraseña.
+  bool get usesPassword {
+    if (useMockData) return true;
+    final providers = _auth.currentUser?.providerData ?? const <UserInfo>[];
+    return providers.any((p) => p.providerId == EmailAuthProvider.PROVIDER_ID);
+  }
+
+  /// Confirma la identidad antes de una operación sensible: con [password]
+  /// si la cuenta tiene contraseña y, si no, eligiendo de nuevo la cuenta de
+  /// Google (flujo web de Firebase, el mismo del plan B del login).
+  Future<void> reauthenticate(String? password) async {
     if (useMockData) {
       return;
     }
     final user = _auth.currentUser;
-    if (user == null || user.email == null) {
+    if (user == null) {
       throw Exception('Usuario no autenticado.');
+    }
+    if (!usesPassword) {
+      await user.reauthenticateWithProvider(GoogleAuthProvider());
+      return;
+    }
+    if (user.email == null || password == null || password.isEmpty) {
+      throw Exception('Introduce tu contraseña actual.');
     }
     final cred = EmailAuthProvider.credential(
       email: user.email!,
@@ -486,7 +500,7 @@ class AuthService {
 
   // Eliminar cuenta de Firebase Auth tras reautenticar (solo modo simulación;
   // en producción el borrado completo lo hace deleteMyAccountRemote)
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(String? password) async {
     if (useMockData) {
       _mockCurrentUser = null;
       _mockUserStreamController.add(null);
@@ -510,7 +524,7 @@ class AuthService {
   /// borra eventos + monthly_stats + doc de usuario + Storage y, al final, el
   /// usuario de Auth. Aquí solo se reautentica, se llama y se cierra la
   /// sesión local (el usuario ya no existe en el servidor).
-  Future<void> deleteMyAccountRemote(String password) async {
+  Future<void> deleteMyAccountRemote(String? password) async {
     await reauthenticate(password);
 
     try {
