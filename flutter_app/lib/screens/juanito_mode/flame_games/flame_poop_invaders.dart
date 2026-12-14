@@ -832,12 +832,14 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
         game.addScore(reward);
         game.spawnParticles(position.clone(), '🔥', 20, speed: 4.0);
         game.addFloatingText('¡JEFE DEFEATED! +$reward 🏆', position.clone(), Colors.greenAccent, size: 18);
-        game.onAddKcoins(80);
+        // Ovni y jefes a la mitad (balance 7.2): con 50 y 80 K$ este juego
+        // pagaba 3-5 veces más por minuto que los demás
+        game.onAddKcoins(40);
         HapticFeedback.heavyImpact();
         game.shakeScreen(duration: 0.5, intensity: 15.0);
       } else if (type == 'ufo') {
         game.addScore(250);
-        game.onAddKcoins(50);
+        game.onAddKcoins(25);
         game.spawnParticles(position.clone(), '⭐', 15, speed: 3.5);
         game.addFloatingText('+250 💰', position.clone(), Colors.yellowAccent);
         _dropItem(guaranteed: true);

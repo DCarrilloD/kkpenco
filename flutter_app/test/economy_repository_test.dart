@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:kkpenco/models/achievement.dart';
 import 'package:kkpenco/models/chat_message.dart';
 import 'package:kkpenco/repositories/economy_repository.dart';
 import 'package:kkpenco/repositories/mock_economy_repository.dart';
@@ -163,6 +164,14 @@ void main() {
       }
       expect((await db.getUserZenProfile(yo))['kcoins'], 50 + 3 * 10);
     });
+  });
+
+  test('el título de rachas da +25 % sobre el total de la partida, no por moneda', () {
+    // Diez cacas normales de +1: antes cada una se redondeaba a +2 (20 K$)
+    expect(Achievement.kcoinsWithBuff(10, AchievementCategory.streaks), 13);
+    expect(Achievement.kcoinsWithBuff(100, AchievementCategory.streaks), 125);
+    expect(Achievement.kcoinsWithBuff(100, AchievementCategory.social), 100);
+    expect(Achievement.kcoinsWithBuff(100, null), 100);
   });
 
   test('unlockAchievement no duplica y conserva first_poop por defecto', () async {
