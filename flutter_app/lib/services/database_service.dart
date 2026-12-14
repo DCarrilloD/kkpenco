@@ -259,6 +259,7 @@ class DatabaseService {
   // pero el widget de escritorio debe esperar o su isolate de background
   // moriría con la escritura solo en la cola local.
   Future<KKEvent> addEvent(KKEvent event, {bool waitForServerAck = false}) async {
+    invalidateGroupEventsCache();
     if (useMockData) {
       // Agregar al mock local
       final newMockEvent = KKEvent(
@@ -478,6 +479,7 @@ class DatabaseService {
       }
     }
 
+    invalidateGroupEventsCache();
     if (useMockData) {
       final mockIndex = _mockEvents.indexWhere((e) => e.id == event.id);
       if (mockIndex < 0) {
@@ -756,6 +758,37 @@ class DatabaseService {
     }
     final snapshot = await query.get();
     return snapshot.docs.map((doc) => doc.data()).toList();
+  }
+
+  // REN-3: el heatmap y el panel de estadísticas comparten una caché en
+  // memoria de los eventos recientes del grupo. Antes cada apertura leía
+  // 1500-2000 docs; ahora una lectura sirve a ambas pantallas durante
+  // [_groupEventsTtl]. Registrar, borrar o restaurar KKs propias la invalida;
+  // las de los demás aparecen al caducar o con el botón de refrescar.
+  static const int groupEventsLimit = 2000;
+  static const Duration _groupEventsTtl = Duration(minutes: 10);
+  static List<KKEvent>? _groupEventsCache;
+  static DateTime? _groupEventsCachedAt;
+
+  Future<List<KKEvent>> getRecentGroupEvents({bool forceRefresh = false}) async {
+    final cache = _groupEventsCache;
+    final cachedAt = _groupEventsCachedAt;
+    if (!forceRefresh &&
+        cache != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _groupEventsTtl) {
+      return List.of(cache);
+    }
+    // getAllEvents ya tiene su rama mock: la caché funciona igual en ambos modos
+    final events = await getAllEvents(limit: groupEventsLimit);
+    _groupEventsCache = events;
+    _groupEventsCachedAt = DateTime.now();
+    return List.of(events);
+  }
+
+  static void invalidateGroupEventsCache() {
+    _groupEventsCache = null;
+    _groupEventsCachedAt = null;
   }
 
   // Eventos de UN usuario (para el backup personal: exportar los del grupo
@@ -2169,6 +2202,7 @@ class DatabaseService {
   // aquí además se generan SIEMPRE IDs nuevos: reutilizar los del JSON podía
   // chocar con (y sobreescribir) documentos de otros usuarios.
   Future<void> importBackupEvents(String uid, String username, List<KKEvent> events) async {
+    invalidateGroupEventsCache();
     if (useMockData) {
       // 1. Eliminar eventos antiguos de mock del usuario
       _mockEvents.removeWhere((e) => e.userId == uid);

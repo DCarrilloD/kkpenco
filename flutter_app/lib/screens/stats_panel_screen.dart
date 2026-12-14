@@ -89,11 +89,10 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
         _errorMessage = null;
       });
 
-      // Cap generoso: el panel agrega los eventos del grupo (por eso no se puede
-      // filtrar por un solo usuario en la query) y los filtra por año en memoria.
-      // getAllEvents ordena por fecha desc, así que este límite conserva lo más
-      // reciente y evita descargar el histórico entero sin tope (mejora 2.6).
-      final events = await _dbService.getAllEvents(limit: 2000);
+      // El panel agrega los eventos del grupo (por eso no se puede filtrar por
+      // un solo usuario en la query) y los filtra por año en memoria. Los
+      // 2000 más recientes, en la caché que comparte con el heatmap (REN-3).
+      final events = await _dbService.getRecentGroupEvents();
       
       // Determinar los años disponibles en los registros
       final Set<String> yearsSet = {};

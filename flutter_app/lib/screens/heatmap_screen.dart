@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
 import '../models/event.dart';
+import '../utils/rate_limiter.dart';
 
 class HeatmapScreen extends StatefulWidget {
   const HeatmapScreen({super.key});
@@ -16,6 +17,9 @@ class HeatmapScreen extends StatefulWidget {
 }
 
 class _HeatmapScreenState extends State<HeatmapScreen> {
+  // Compartido entre aperturas de la pantalla: el espaciado es global
+  static final RateLimiter _nominatimLimiter = RateLimiter(const Duration(milliseconds: 1100));
+
   final _dbService = DatabaseService();
   final _authService = AuthService();
 
@@ -36,14 +40,15 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     _loadMapData();
   }
 
-  Future<void> _loadMapData() async {
+  Future<void> _loadMapData({bool forceRefresh = false}) async {
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // Acotamos a los 1500 eventos más recientes: suficiente para el mapa sin leer la colección entera
-      final events = await _dbService.getAllEvents(limit: 1500);
+      // Los eventos más recientes del grupo, en la caché que comparte con el
+      // panel de estadísticas (REN-3); el botón de refrescar la salta
+      final events = await _dbService.getRecentGroupEvents(forceRefresh: forceRefresh);
       // Filtrar solo los que tienen coordenadas válidas
       final geoEvents = events.where((e) => e.latitude != null && e.longitude != null).toList();
 
@@ -88,11 +93,18 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         }
       }
       
+      // Nominatim admite como mucho 1 petición/s (REN-3): esperar turno y no
+      // lanzarla si mientras tanto se ha cerrado la pantalla
+      await _nominatimLimiter.wait();
+      if (!mounted) return null;
+
       // Consultar Nominatim (OpenStreetMap) con zoom=3 (nivel de país)
       final uri = Uri.parse(
         'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon&zoom=3&accept-language=es'
       );
-      final response = await http.get(uri, headers: {'User-Agent': 'kkpenco_app_v1'});
+      final response = await http
+          .get(uri, headers: {'User-Agent': 'kkpenco_app_v1'})
+          .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final address = data['address'];
@@ -336,7 +348,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh_rounded),
-              onPressed: _loadMapData,
+              onPressed: () => _loadMapData(forceRefresh: true),
             )
           ],
           bottom: const TabBar(
