@@ -6,7 +6,7 @@ class ChatMessage {
   final String displayName;
   final String content;
   final DateTime timestamp;
-  final String type; // 'text', 'share_poop', 'image', 'game_challenge'
+  final String type; // 'text', 'share_poop', 'image', 'system'
   final Map<String, List<String>> reactions; // emoji -> list of userIds
   final Map<String, dynamic>? metadata; // Para guardar datos del evento compartido o url de foto
   final String? senderUid; // uid real del emisor cuando userId es 'system' (exigido por las reglas)

@@ -12,6 +12,7 @@ import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../models/achievement.dart';
 import '../models/achievement_stats.dart';
+import '../models/monthly_stat.dart';
 
 // Estructura para paginación
 class PagedEventsResult {
@@ -74,15 +75,12 @@ class DatabaseService {
     {'uid': 'user_4', 'username': 'Sonia', 'poopCount': 5, 'lastPoop': DateTime.now().subtract(const Duration(days: 2))},
   ];
 
-  static final List<Map<String, dynamic>> _mockMonthlyStats = [];
-
   static final List<ChatMessage> _mockChatMessages = [
     ChatMessage(id: 'c1', userId: 'user_2', displayName: 'Carlos', content: '¿Quién va ganando hoy?', timestamp: DateTime.now().subtract(const Duration(minutes: 10))),
     ChatMessage(id: 'c2', userId: 'user_3', displayName: 'Elena', content: '¡Yo llevo 2 hoy!', timestamp: DateTime.now().subtract(const Duration(minutes: 8))),
     ChatMessage(id: 'c3', userId: 'mock_uid', displayName: 'David', content: 'Jajaja qué locura, yo acabo de registrar una Jurásica.', timestamp: DateTime.now().subtract(const Duration(minutes: 5))),
   ];
 
-  static final _eventsStreamController = StreamController<List<KKEvent>>.broadcast();
   static final _rankingStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
   static final _chatStreamController = StreamController<List<ChatMessage>>.broadcast();
   
@@ -153,7 +151,6 @@ class DatabaseService {
           latitude: m['latitude'] != null ? (m['latitude'] as num).toDouble() : null,
           longitude: m['longitude'] != null ? (m['longitude'] as num).toDouble() : null,
         )));
-        _eventsStreamController.add(List.from(_mockEvents));
       }
 
       // Cargar Mensajes
@@ -280,7 +277,6 @@ class DatabaseService {
         longitude: KKEvent.roundCoordinate(event.longitude),
       );
       _mockEvents.insert(0, newMockEvent);
-      _eventsStreamController.add(List.from(_mockEvents));
 
       // Incrementar contador de ranking simulado
       for (var user in _mockRankings) {
@@ -292,26 +288,6 @@ class DatabaseService {
       }
       _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
       _rankingStreamController.add(List.from(_mockRankings));
-
-      // Incrementar estadísticas mensuales simuladas
-      final monthStr = "${event.timestamp.year}-${event.timestamp.month.toString().padLeft(2, '0')}";
-      bool found = false;
-      for (var stat in _mockMonthlyStats) {
-        if (stat['userId'] == event.userId && stat['month'] == monthStr) {
-          stat['count'] = (stat['count'] as int) + 1;
-          stat['estimatedWeight'] = (stat['estimatedWeight'] as double) + event.estimatedWeight;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        _mockMonthlyStats.add({
-          'userId': event.userId,
-          'month': monthStr,
-          'count': 1,
-          'estimatedWeight': event.estimatedWeight,
-        });
-      }
 
       final kcoinsReward = event.kcoinsReward;
       await addKcoins(event.userId, kcoinsReward);
@@ -344,7 +320,7 @@ class DatabaseService {
     );
     final userRef = _db.collection('users').doc(event.userId);
 
-    final monthStr = "${event.timestamp.year}-${event.timestamp.month.toString().padLeft(2, '0')}";
+    final monthStr = MonthlyStat.keyOf(event.timestamp);
     final monthlyStatsRef = _db
         .collection('users')
         .doc(event.userId)
@@ -493,7 +469,6 @@ class DatabaseService {
       final deleted = _mockEvents[mockIndex];
       final withEvent = _chronological(_mockEvents, event.userId);
       _mockEvents.removeAt(mockIndex);
-      _eventsStreamController.add(List.from(_mockEvents));
       final withoutEvent = _chronological(_mockEvents, event.userId);
 
       // Decrementar contador en rankings
@@ -504,19 +479,6 @@ class DatabaseService {
           int count = user['poopCount'] as int;
           if (count > 0) {
             user['poopCount'] = count - 1;
-          }
-          break;
-        }
-      }
-
-      // Decrementar estadísticas mensuales
-      final monthStr = "${event.timestamp.year}-${event.timestamp.month.toString().padLeft(2, '0')}";
-      for (var stat in _mockMonthlyStats) {
-        if (stat['userId'] == event.userId && stat['month'] == monthStr) {
-          int count = stat['count'] as int;
-          if (count > 0) {
-            stat['count'] = count - 1;
-            stat['estimatedWeight'] = (stat['estimatedWeight'] as double) - event.estimatedWeight;
           }
           break;
         }
@@ -561,12 +523,11 @@ class DatabaseService {
     final eventRef = _db.collection('events').doc(event.id);
     final userRef = _db.collection('users').doc(event.userId);
 
-    final monthStr = "${event.timestamp.year}-${event.timestamp.month.toString().padLeft(2, '0')}";
     final monthlyStatsRef = _db
         .collection('users')
         .doc(event.userId)
         .collection('monthly_stats')
-        .doc(monthStr);
+        .doc(MonthlyStat.keyOf(event.timestamp));
 
     // BUG-4: el historial del usuario permite recalcular sin la KK todo lo
     // que addEvent le sumó (achStats, lastPoop, rachas, logros). Cuesta una
@@ -730,24 +691,6 @@ class DatabaseService {
     }
   }
 
-  // Obtener flujo de eventos del usuario actual
-  Stream<List<KKEvent>> getEvents(String userId) {
-    if (useMockData) {
-      Future.microtask(() => _eventsStreamController.add(List.from(_mockEvents)));
-      // Mismo filtro por usuario que la query real, para que Windows/mock no
-      // muestre el historial de todo el grupo.
-      return _eventsStreamController.stream.map(
-        (events) => events.where((e) => e.userId == userId).toList(),
-      );
-    }
-    return _eventsRef
-        .where('userId', isEqualTo: userId)
-        .orderBy('timestamp', descending: true)
-        .snapshots()
-        .map((snapshot) =>
-            snapshot.docs.map((doc) => doc.data()).toList());
-  }
-
   // Obtener todos los eventos del grupo (SOLO para la exportación CSV de
   // admin y estadísticas). El backup personal usa getUserEvents.
   // Usa [limit] en pantallas de visualización para acotar lecturas; déjalo nulo en exportaciones.
@@ -826,6 +769,25 @@ class DatabaseService {
         .orderBy('timestamp', descending: true)
         .get();
     return snapshot.docs.map((doc) => doc.data()).toList();
+  }
+
+  // Totales por mes de UN usuario en orden cronológico. Salen de
+  // users/{uid}/monthly_stats, así que cubren todo su historial (la caché del
+  // grupo solo tiene los últimos groupEventsLimit eventos).
+  Future<List<MonthlyStat>> getMonthlyStats(String userId) async {
+    if (useMockData) {
+      return MonthlyStat.fromEvents(_mockEvents.where((e) => e.userId == userId));
+    }
+    final snapshot = await _db
+        .collection('users')
+        .doc(userId)
+        .collection('monthly_stats')
+        .get();
+    return snapshot.docs
+        .map((doc) => MonthlyStat.fromDoc(doc.id, doc.data()))
+        .whereType<MonthlyStat>()
+        .toList()
+      ..sort((a, b) => a.month.compareTo(b.month));
   }
 
   // --- PAGINACIÓN ---
@@ -1036,73 +998,6 @@ class DatabaseService {
     } else {
       throw Exception("No tienes permisos para eliminar este mensaje.");
     }
-  }
-
-  // Actualizar los intentos y líderes de un reto de minijuego
-  Future<void> updateChallengeAttempts(String messageId, String userId, String username, int score) async {
-    if (useMockData) {
-      for (int i = 0; i < _mockChatMessages.length; i++) {
-        final msg = _mockChatMessages[i];
-        if (msg.id == messageId) {
-          final currentMeta = Map<String, dynamic>.from(msg.metadata ?? {});
-          final attempts = Map<String, dynamic>.from(currentMeta['attempts'] ?? {});
-          
-          final currentBest = attempts[userId] as int? ?? 0;
-          if (score > currentBest) {
-            attempts[userId] = score;
-          }
-          currentMeta['attempts'] = attempts;
-          
-          final challengerScore = currentMeta['targetScore'] as int? ?? 0;
-          final currentLeaderScore = currentMeta['leaderScore'] as int? ?? challengerScore;
-          if (score > currentLeaderScore) {
-            currentMeta['leaderName'] = username;
-            currentMeta['leaderScore'] = score;
-          }
-          
-          final updatedMsg = ChatMessage(
-            id: msg.id,
-            userId: msg.userId,
-            displayName: msg.displayName,
-            content: msg.content,
-            timestamp: msg.timestamp,
-            type: msg.type,
-            reactions: msg.reactions,
-            metadata: currentMeta,
-          );
-          _mockChatMessages[i] = updatedMsg;
-          _chatStreamController.add(List.from(_mockChatMessages));
-          _saveMockData();
-          break;
-        }
-      }
-      return;
-    }
-    
-    final docRef = _db.collection('chat').doc(messageId);
-    await _db.runTransaction((transaction) async {
-      final snap = await transaction.get(docRef);
-      if (!snap.exists) return;
-      
-      final data = snap.data() as Map<String, dynamic>;
-      final metadata = Map<String, dynamic>.from(data['metadata'] ?? {});
-      final attempts = Map<String, dynamic>.from(metadata['attempts'] ?? {});
-      
-      final currentBest = attempts[userId] as int? ?? 0;
-      if (score > currentBest) {
-        attempts[userId] = score;
-      }
-      metadata['attempts'] = attempts;
-      
-      final challengerScore = metadata['targetScore'] as int? ?? 0;
-      final currentLeaderScore = metadata['leaderScore'] as int? ?? challengerScore;
-      if (score > currentLeaderScore) {
-        metadata['leaderName'] = username;
-        metadata['leaderScore'] = score;
-      }
-      
-      transaction.update(docRef, {'metadata': metadata});
-    });
   }
 
   // --- REACCIONES ---
@@ -2197,7 +2092,6 @@ class DatabaseService {
 
     // 1. Eliminar eventos de mock
     _mockEvents.removeWhere((e) => e.userId == uid);
-    _eventsStreamController.add(List.from(_mockEvents));
 
     // 2. Eliminar rankings de mock
     _mockRankings.removeWhere((r) => r['uid'] == uid);
@@ -2260,7 +2154,6 @@ class DatabaseService {
       
       // Ordenar por fecha descendente
       _mockEvents.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-      _eventsStreamController.add(List.from(_mockEvents));
 
       // 3. Recalcular contadores en rankings
       bool userRankingFound = false;
@@ -2285,23 +2178,6 @@ class DatabaseService {
       }
       _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
       _rankingStreamController.add(List.from(_mockRankings));
-
-      // 4. Recalcular estadísticas mensuales simuladas
-      _mockMonthlyStats.removeWhere((stat) => stat['userId'] == uid);
-      final Map<String, List<KKEvent>> groupedByMonth = {};
-      for (var ev in events) {
-        final monthStr = "${ev.timestamp.year}-${ev.timestamp.month.toString().padLeft(2, '0')}";
-        groupedByMonth.putIfAbsent(monthStr, () => []).add(ev);
-      }
-      groupedByMonth.forEach((monthStr, list) {
-        final totalWeight = list.fold(0.0, (double sum, e) => sum + e.estimatedWeight);
-        _mockMonthlyStats.add({
-          'userId': uid,
-          'month': monthStr,
-          'count': list.length,
-          'estimatedWeight': totalWeight,
-        });
-      });
 
       _saveMockData();
       return;
@@ -2360,8 +2236,7 @@ class DatabaseService {
 
     final Map<String, List<KKEvent>> groupedByMonth = {};
     for (var ev in restored) {
-      final monthStr = "${ev.timestamp.year}-${ev.timestamp.month.toString().padLeft(2, '0')}";
-      groupedByMonth.putIfAbsent(monthStr, () => []).add(ev);
+      groupedByMonth.putIfAbsent(MonthlyStat.keyOf(ev.timestamp), () => []).add(ev);
     }
 
     final statsBatch = _db.batch();
@@ -2448,7 +2323,6 @@ class DatabaseService {
           fixed++;
         }
       }
-      if (fixed > 0) _eventsStreamController.add(List.from(_mockEvents));
       return fixed;
     }
 
