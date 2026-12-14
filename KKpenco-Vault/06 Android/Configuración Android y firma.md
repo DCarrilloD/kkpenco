@@ -17,7 +17,7 @@ Receptores registrados: `HomeWidgetBackgroundReceiver` + `HomeWidgetBackgroundSe
 
 ## Firma
 - `android/key.properties` + `android/app/kkpenco-key.jks`. Los dos los ignora `android/.gitignore` (`key.properties`, `**/*.jks`), así que **solo existen en este disco**. Haz copia de seguridad del keystore.
-- `build.gradle.kts`: **si no existe `key.properties`, el build de release se firma con la clave de debug sin avisar**. Es útil para la CI, pero cuidado al publicar.
+- `build.gradle.kts`: si no existe `key.properties`, el **APK** de release se firma con la clave de debug (útil para la CI), pero el **AAB** (`bundleRelease`) falla antes de compilar (SEG-7, Fase 5).
 - **Play App Signing:** Play vuelve a firmar los AAB con la clave de Google. La clave local es la *upload key*.
 
 ## Firebase y Google Sign-In
@@ -25,8 +25,8 @@ Receptores registrados: `HomeWidgetBackgroundReceiver` + `HomeWidgetBackgroundSe
 - **SHA registradas** en `com.kkpenco.app`: SHA-1 y SHA-256 de **debug**, de **release** (`kkpenco-key.jks`) y de **Play App Signing**. Sin la de Play, el login con Google se quedaba cargando en las instalaciones desde Play Store.
 - `google-services.json` está actualizado para la app real, con los clientes OAuth.
 
-> [!warning] A revisar: `firebase_options.dart`
-> `firebase_options.dart` (y `firebase.json`) siguen apuntando al `appId` **`…:android:a27fdc46…`**, que es la app **antigua** `com.example.kkpenco`, aunque el paquete es `com.kkpenco.app`. Funciona porque comparten proyecto y API key, pero lo coherente sería regenerarlo con `flutterfire configure` para `com.kkpenco.app`. Ver [[Pendientes, riesgos y hallazgos]].
+> [!success] `firebase_options.dart` corregido (2026-12-14, Fase 5)
+> `firebase_options.dart` y `firebase.json` apuntaban al `appId` `…:android:a27fdc46…`, la app **antigua** `com.example.kkpenco`. Ahora usan `…:android:b9bffe52…`, la de `com.kkpenco.app`, como `google-services.json`. Sin `key.properties`, el AAB de release falla en vez de firmarse con debug. Ver [[Pendientes, riesgos y hallazgos]].
 
 ## El problema de Google Sign-In en una ROM custom (2026-07-07/08)
 1. Primer fallo: no había **ninguna SHA** registrada → se registraron en la app correcta (`4176a3a`).

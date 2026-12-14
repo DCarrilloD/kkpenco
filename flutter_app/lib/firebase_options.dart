@@ -60,7 +60,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCrOZIEgRuiFB2xibesgYK_lWUrePedaEI',
-    appId: '1:322337821489:android:a27fdc46aed9ad04f69610',
+    appId: '1:322337821489:android:b9bffe52e81db71ff69610',
     messagingSenderId: '322337821489',
     projectId: 'kkpenco-app-2026',
     storageBucket: 'kkpenco-app-2026.firebasestorage.app',

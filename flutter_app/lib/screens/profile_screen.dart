@@ -334,27 +334,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     try {
       await _authService.changeEmail(
-        currentPassword: _emailPasswordController.text,
+        // Las cuentas de Google confirman con Google, no con contraseña
+        currentPassword:
+            _authService.usesPassword ? _emailPasswordController.text : null,
         newEmail: _newEmailController.text.trim(),
       );
+      // Con Google la reautenticación abre el navegador y puede tardar: la
+      // pantalla puede haberse cerrado entretanto
+      if (!mounted) return;
       setState(() {
-        _successMessage = 'Se ha enviado un correo de confirmación (o cambiado directo).';
+        _successMessage = 'Te hemos enviado un correo al nuevo email: el cambio se aplica al pulsar el enlace.';
         _emailPasswordController.clear();
         _newEmailController.clear();
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = mensajeDeError(e);
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cambiar email: $_errorMessage'), backgroundColor: Colors.redAccent),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al cambiar email: $_errorMessage'), backgroundColor: Colors.redAccent),
+      );
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -752,6 +758,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // Solo el rol de Firestore decide: el gating por nombre visible permitía
     // que cualquiera renombrado a "admin" viera el panel y el export global.
     final isAdmin = _isAdmin;
+    final usesPassword = _authService.usesPassword;
 
     return Scaffold(
       backgroundColor: const Color(0xFF000000),
@@ -820,20 +827,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onImport: _importFromJSON,
             ),
             const SizedBox(height: 20),
-            _ChangePasswordForm(
-              formKey: _formKey,
-              currentPasswordController: _currentPasswordController,
-              newPasswordController: _newPasswordController,
-              isLoading: _isLoading,
-              successMessage: _successMessage,
-              errorMessage: _errorMessage,
-              onChangePassword: _changePassword,
-            ),
-            const SizedBox(height: 20),
+            // Las cuentas de Google no tienen contraseña que cambiar (BUG-3)
+            if (usesPassword) ...[
+              _ChangePasswordForm(
+                formKey: _formKey,
+                currentPasswordController: _currentPasswordController,
+                newPasswordController: _newPasswordController,
+                isLoading: _isLoading,
+                successMessage: _successMessage,
+                errorMessage: _errorMessage,
+                onChangePassword: _changePassword,
+              ),
+              const SizedBox(height: 20),
+            ],
             _ChangeEmailForm(
               formKey: _emailFormKey,
               emailController: _newEmailController,
               passwordController: _emailPasswordController,
+              usesPassword: usesPassword,
               isLoading: _isLoading,
               onChangeEmail: _changeEmail,
             ),
@@ -1309,6 +1320,7 @@ class _ChangeEmailForm extends StatelessWidget {
   final GlobalKey<FormState> formKey;
   final TextEditingController emailController;
   final TextEditingController passwordController;
+  final bool usesPassword;
   final bool isLoading;
   final VoidCallback onChangeEmail;
 
@@ -1316,6 +1328,7 @@ class _ChangeEmailForm extends StatelessWidget {
     required this.formKey,
     required this.emailController,
     required this.passwordController,
+    required this.usesPassword,
     required this.isLoading,
     required this.onChangeEmail,
   });
@@ -1339,27 +1352,31 @@ class _ChangeEmailForm extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Por seguridad, introduce tu contraseña actual para verificar tu identidad antes de cambiar el correo.',
+              usesPassword
+                  ? 'Por seguridad, introduce tu contraseña actual para verificar tu identidad antes de cambiar el correo.'
+                  : 'Por seguridad, te pediremos que vuelvas a elegir tu cuenta de Google antes de cambiar el correo.',
               style: TextStyle(color: Colors.grey[400], fontSize: 12),
             ),
             const SizedBox(height: 16),
-            TextFormField(
-              controller: passwordController,
-              obscureText: true,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                labelText: 'Contraseña Actual',
-                labelStyle: TextStyle(color: Colors.grey[400]),
-                filled: true,
-                fillColor: const Color(0xFF000000),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+            if (usesPassword) ...[
+              TextFormField(
+                controller: passwordController,
+                obscureText: true,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Contraseña Actual',
+                  labelStyle: TextStyle(color: Colors.grey[400]),
+                  filled: true,
+                  fillColor: const Color(0xFF000000),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
+                validator: (val) => val == null || val.isEmpty ? 'Ingresa tu contraseña actual' : null,
               ),
-              validator: (val) => val == null || val.isEmpty ? 'Ingresa tu contraseña actual' : null,
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
@@ -1441,8 +1458,8 @@ class _DangerZone extends StatelessWidget {
 }
 
 class _DeleteAccountDialog extends StatefulWidget {
-  final dynamic authService;
-  final dynamic dbService;
+  final AuthService authService;
+  final DatabaseService dbService;
 
   const _DeleteAccountDialog({
     required this.authService,
@@ -1455,6 +1472,8 @@ class _DeleteAccountDialog extends StatefulWidget {
 
 class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   final _passwordController = TextEditingController();
+  // Las cuentas de Google confirman eligiendo de nuevo su cuenta (BUG-3)
+  late final bool _usesPassword = widget.authService.usesPassword;
   String? _localError;
   bool _dialogLoading = false;
 
@@ -1465,8 +1484,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   }
 
   Future<void> _handleDelete() async {
-    final password = _passwordController.text;
-    if (password.isEmpty) {
+    final password = _usesPassword ? _passwordController.text : null;
+    if (password != null && password.isEmpty) {
       setState(() => _localError = 'La contraseña no puede estar vacía');
       return;
     }
@@ -1476,6 +1495,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       _localError = null;
     });
 
+    String? unregisteredUid;
     try {
       final user = widget.authService.currentUser;
       if (user == null) throw Exception("Usuario no identificado");
@@ -1485,18 +1505,28 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         await widget.dbService.deleteAllUserData(user.uid);
         await widget.authService.deleteAccount(password);
       } else {
+        // Primero confirmar la identidad: con Google, cerrar el selector es
+        // habitual y no debe dejar el móvil sin pushes (BUG-3)
+        await widget.authService.reauthenticate(password);
         // Este dispositivo deja de ser destinatario de pushes
         await PushNotificationService().unregisterDeviceForUser(user.uid);
+        unregisteredUid = user.uid;
         // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
         // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
         // con las reglas de Firestore y fallaba siempre.
-        await widget.authService.deleteMyAccountRemote(password);
+        await widget.authService.deleteMyAccountRemote();
       }
 
       if (mounted) {
         Navigator.pop(context, true);
       }
     } catch (e) {
+      // El borrado falló con la cuenta aún viva: volver a recibir pushes
+      final uid = unregisteredUid;
+      if (uid != null) {
+        final push = PushNotificationService();
+        unawaited(push.init().then((_) => push.registerDeviceForUser(uid)));
+      }
       if (!mounted) return;
       setState(() {
         _dialogLoading = false;
@@ -1526,26 +1556,30 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             style: TextStyle(color: Colors.grey, fontSize: 14),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Por favor, introduce tu contraseña actual para confirmar:',
-            style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+          Text(
+            _usesPassword
+                ? 'Por favor, introduce tu contraseña actual para confirmar:'
+                : 'Para confirmar, vuelve a elegir tu cuenta de Google al pulsar ELIMINAR TODO.',
+            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _passwordController,
-            obscureText: true,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: 'Contraseña',
-              hintStyle: TextStyle(color: Colors.grey[600]),
-              filled: true,
-              fillColor: const Color(0xFF000000),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+          if (_usesPassword) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passwordController,
+              obscureText: true,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Contraseña',
+                hintStyle: TextStyle(color: Colors.grey[600]),
+                filled: true,
+                fillColor: const Color(0xFF000000),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-          ),
+          ],
           if (_localError != null) ...[
             const SizedBox(height: 8),
             Text(

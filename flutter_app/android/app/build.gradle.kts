@@ -57,6 +57,9 @@ android {
     }
 
     buildTypes {
+        // R8 (minify, ofuscación de Java/Kotlin y shrink de recursos) ya lo
+        // activa el plugin de Flutter en release, con sus reglas; no hace falta
+        // repetirlo aquí (SEG-7).
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
@@ -64,6 +67,17 @@ android {
                 signingConfigs.getByName("debug")
             }
         }
+    }
+}
+
+// SEG-7: el APK de la CI puede ir firmado con la clave de debug (sirve para
+// probarlo), pero el AAB es lo que se sube a Play: sin key.properties se
+// firmaría con debug sin avisar. Fallar antes de compilar nada.
+gradle.taskGraph.whenReady {
+    if (!keystorePropertiesFile.exists() && allTasks.any { it.name == "bundleRelease" }) {
+        throw GradleException(
+            "Falta android/key.properties: el AAB de release no puede firmarse con la clave de debug (SEG-7)."
+        )
     }
 }
 

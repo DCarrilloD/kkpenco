@@ -60,11 +60,13 @@ El dueño puede escribir cualquier campo de su doc salvo `role` (`kcoins`, `poop
 ## 🟡 9. Push a un solo dispositivo por usuario
 `users.fcmToken` es un string (`database_service.dart:1144`): si alguien usa dos móviles, solo recibe avisos el último. **Arreglo:** un array o una subcolección de tokens. Ver [[Notificaciones push]].
 
-## 🟢 10. `firebase_options.dart` apunta a la app Android antigua
-`appId: 1:…:android:a27fdc46…` es `com.example.kkpenco`, y el paquete real es `com.kkpenco.app` (`firebase_options.dart:63`, `firebase.json`). Funciona, pero lo coherente es regenerarlo con `flutterfire configure`. Ver [[Configuración Android y firma]].
+## ✅ 10. `firebase_options.dart` apuntaba a la app Android antigua (resuelto)
+> [!success] Resuelto el 2026-12-14 (Fase 5, ARQ-8)
+> `firebase_options.dart` y `firebase.json` usan ya el `appId` `…:android:b9bffe52…` de `com.kkpenco.app`, el mismo de `google-services.json`. Solo cambiaba el `appId`: clave, proyecto y bucket ya coincidían. Ver [[Configuración Android y firma]].
 
-## 🟢 11. La firma de release cae a debug sin avisar
-`build.gradle.kts`: sin `key.properties`, el release se firma con la clave de debug. Conviene que falle si se está generando el AAB para Play.
+## ✅ 11. La firma de release caía a debug sin avisar (resuelto)
+> [!success] Resuelto el 2026-12-14 (Fase 5, SEG-7)
+> Sin `key.properties`, `bundleRelease` (el AAB para Play) falla antes de compilar. El APK de release sí se sigue firmando con la clave de debug, para la CI. R8 (minify y shrink de recursos) ya lo activaba el plugin de Flutter en release.
 
 ## 🟢 12. Código muerto o dormido (no se ha borrado, solo se señala)
 - `ChatMessage.type == 'game_challenge'` y `DatabaseService.updateChallengeAttempts` no tienen ningún llamador.

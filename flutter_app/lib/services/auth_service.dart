@@ -351,24 +351,20 @@ class AuthService {
 
   // Cambiar contraseña
   // Cambiar Email
+  /// [currentPassword] es null en las cuentas sin contraseña (Google).
   Future<void> changeEmail({
-    required String currentPassword,
+    required String? currentPassword,
     required String newEmail,
   }) async {
     if (useMockData) {
       return;
     }
     final user = _auth.currentUser;
-    if (user == null || user.email == null) {
+    if (user == null) {
       throw Exception('Usuario no autenticado.');
     }
 
-    // Reautenticar al usuario
-    final cred = EmailAuthProvider.credential(
-      email: user.email!,
-      password: currentPassword,
-    );
-    await user.reauthenticateWithCredential(cred);
+    await reauthenticate(currentPassword);
 
     // Actualizar email vía verificación: Firebase envía un correo de confirmación
     // al nuevo email y el cambio se aplica al pulsar el enlace.
@@ -469,13 +465,40 @@ class AuthService {
     await user.updatePassword(newPassword);
   }
 
-  Future<void> reauthenticate(String password) async {
+  /// Si la cuenta entra con contraseña. Las de Google no tienen (BUG-3): se
+  /// reautentican con Google y no pueden cambiar la contraseña.
+  bool get usesPassword {
+    if (useMockData) return true;
+    final providers = _auth.currentUser?.providerData ?? const <UserInfo>[];
+    return providers.any((p) => p.providerId == EmailAuthProvider.PROVIDER_ID);
+  }
+
+  /// Confirma la identidad antes de una operación sensible: con [password]
+  /// si la cuenta tiene contraseña y, si no, eligiendo de nuevo la cuenta de
+  /// Google (flujo web de Firebase, el mismo del plan B del login).
+  Future<void> reauthenticate(String? password) async {
     if (useMockData) {
       return;
     }
     final user = _auth.currentUser;
-    if (user == null || user.email == null) {
+    if (user == null) {
       throw Exception('Usuario no autenticado.');
+    }
+    if (!usesPassword) {
+      // login_hint propone la cuenta de la sesión: elegir otra daría
+      // 'user-mismatch'. Se usa el email de Google, no el de Auth, que puede
+      // haber cambiado con changeEmail.
+      final google = user.providerData
+          .where((p) => p.providerId == GoogleAuthProvider.PROVIDER_ID)
+          .firstOrNull;
+      final hint = google?.email ?? user.email;
+      final provider = GoogleAuthProvider();
+      if (hint != null) provider.setCustomParameters({'login_hint': hint});
+      await user.reauthenticateWithProvider(provider);
+      return;
+    }
+    if (user.email == null || password == null || password.isEmpty) {
+      throw Exception('Introduce tu contraseña actual.');
     }
     final cred = EmailAuthProvider.credential(
       email: user.email!,
@@ -486,7 +509,7 @@ class AuthService {
 
   // Eliminar cuenta de Firebase Auth tras reautenticar (solo modo simulación;
   // en producción el borrado completo lo hace deleteMyAccountRemote)
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(String? password) async {
     if (useMockData) {
       _mockCurrentUser = null;
       _mockUserStreamController.add(null);
@@ -508,11 +531,11 @@ class AuthService {
   /// permiten al dueño borrar su doc de `users` ni sus eventos de más de 5
   /// minutos, así que el antiguo batch de cliente fallaba siempre. La función
   /// borra eventos + monthly_stats + doc de usuario + Storage y, al final, el
-  /// usuario de Auth. Aquí solo se reautentica, se llama y se cierra la
-  /// sesión local (el usuario ya no existe en el servidor).
-  Future<void> deleteMyAccountRemote(String password) async {
-    await reauthenticate(password);
-
+  /// usuario de Auth. Aquí solo se llama y se cierra la sesión local (el
+  /// usuario ya no existe en el servidor). Quien llama debe haber pasado
+  /// antes por [reauthenticate]: con Google, repetirla aquí volvería a abrir
+  /// el selector de cuentas.
+  Future<void> deleteMyAccountRemote() async {
     try {
       await FirebaseFunctions.instance
           .httpsCallable('deleteMyAccount')
@@ -522,8 +545,10 @@ class AuthService {
     }
 
     // El usuario de Auth ya no existe en el servidor: cerrar la sesión local
-    // para que authStateChanges lleve de vuelta a la pantalla de login.
-    await _auth.signOut();
+    // para que authStateChanges lleve de vuelta a la pantalla de login. Con
+    // signOut() se cierra también la de Google: si no, el siguiente «Entrar
+    // con Google» reutilizaría la cuenta borrada sin preguntar.
+    await signOut();
   }
 
   // Gestión de biometría

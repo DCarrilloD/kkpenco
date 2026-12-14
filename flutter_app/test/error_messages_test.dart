@@ -14,6 +14,13 @@ void main() {
     expect(mensajeDeError(e), 'No tienes permiso para hacer esto.');
   });
 
+  test('la reautenticación con Google da mensajes claros (BUG-3)', () {
+    final otraCuenta = FirebaseException(plugin: 'firebase_auth', code: 'user-mismatch');
+    final cancelada = FirebaseException(plugin: 'firebase_auth', code: 'web-context-canceled');
+    expect(mensajeDeError(otraCuenta), contains('cuenta de Google'));
+    expect(mensajeDeError(cancelada), contains('cancelado'));
+  });
+
   test('un código de Firebase desconocido conserva el código', () {
     final e = FirebaseException(plugin: 'cloud_firestore', code: 'aborted');
     expect(mensajeDeError(e), contains('aborted'));

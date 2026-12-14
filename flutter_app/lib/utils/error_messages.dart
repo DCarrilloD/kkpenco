@@ -40,6 +40,10 @@ const Map<String, String> _mensajesFirebase = {
   'requires-recent-login': 'Por seguridad, vuelve a iniciar sesión e inténtalo de nuevo.',
   'wrong-password': 'La contraseña no es correcta.',
   'invalid-credential': 'La contraseña no es correcta.',
+  // Reautenticación con Google (BUG-3)
+  'user-mismatch': 'Esa cuenta de Google no es la de tu sesión.',
+  'web-context-canceled': 'Has cancelado la verificación con Google.',
+  'web-context-cancelled': 'Has cancelado la verificación con Google.',
   // Storage
   'object-not-found': 'No se ha encontrado el archivo.',
   'unauthorized': 'No tienes permiso para acceder a este archivo.',
