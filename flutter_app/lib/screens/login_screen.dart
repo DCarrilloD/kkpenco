@@ -126,10 +126,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Logo / Icono Premium
                   Image.asset(
                     'assets/images/cacapenco_logo.png',
-                    height: MediaQuery.of(context).size.height * 0.33,
+                    height: MediaQuery.sizeOf(context).height * 0.33,
                     fit: BoxFit.contain,
                   ),
-                  SizedBox(height: MediaQuery.of(context).size.height * 0.10),
+                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.10),
                   Text(
                     _isSignUp
                         ? 'Únete al selecto grupo de registro'
