@@ -85,6 +85,21 @@ describe('restoreBackup (BUG-2)', () => {
     assert.equal(segundo.duration, 121);
 
     assert.ok((await db.doc('events/ajeno').get()).exists, 'no toca eventos de otros');
+
+    // SEG-2: el total y el último registro los fija la función
+    const perfil = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(perfil.poopCount, 2);
+    assert.equal(perfil.lastPoop.toMillis(), Math.max(...data.events.map((e) => e.timestamp)));
+    assert.equal(perfil.username, 'Ana', 'no pisa el resto del perfil');
+  });
+
+  test('una copia vacía deja el contador a 0 y sin último registro', async () => {
+    const uid = await nuevaUsuaria('Dani');
+    await db.doc(`users/${uid}`).update({ poopCount: 7, lastPoop: Timestamp.now() });
+    await llamar('restoreBackup', { events: [] });
+    const perfil = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(perfil.poopCount, 0);
+    assert.equal(perfil.lastPoop, undefined);
   });
 
   test('sin sesión se rechaza', async () => {

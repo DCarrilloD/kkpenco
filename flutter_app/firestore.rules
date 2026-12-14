@@ -7,6 +7,68 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    // SEG-5: longitud máxima de los textos. La UI corta antes (ver
+    // lib/utils/text_limits.dart); aquí los límites son más holgados.
+    function shortText(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // SEG-2: límites de la economía para el dueño del doc. Solo se comprueban
+    // las claves que cambian (affectedKeys), y con `is number` porque hay
+    // datos antiguos en double. Para crear el doc se compara contra {}.
+    // No se limitan rachas, achStats ni activePowerups: hay datos antiguos
+    // desfasados y un límite rompería el batch de addEvent o deleteEvent.
+    function ownerFieldsOk(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return (!changed.hasAny(['kcoins']) || kcoinsOk(before, after))
+          && (!changed.hasAny(['poopCount']) || poopCountOk(before, after))
+          && (!changed.hasAny(['duelsCompleted']) || duelsCompletedOk(before, after))
+          // Las skins solo se desbloquean pagando (buySkin)
+          && (!changed.hasAny(['unlockedSkins'])
+              || after.get('kcoins', 0) < before.get('kcoins', 0))
+          && (!changed.hasAny(['username']) || shortText(after, 'username', 100));
+    }
+
+    // Bajar es libre; subir, como mucho 5000 por escritura (una partida larga
+    // vuelca cientos). Hasta 5000 se permite siempre para poder salir de un
+    // saldo negativo antiguo (deleteEvent lo deja en 0).
+    function kcoinsOk(before, after) {
+      let antes = before.get('kcoins', 0);
+      let despues = after.get('kcoins', 0);
+      return despues is number
+          && (despues <= 5000 || (antes is number && despues <= antes + 5000));
+    }
+
+    // addEvent suma 1 y deleteEvent resta 1. La restauración de copias lo
+    // escribe en absoluto, pero lo hace la callable restoreBackup.
+    function poopCountOk(before, after) {
+      let antes = before.get('poopCount', 0);
+      let despues = after.get('poopCount', 0);
+      return antes is number && despues is number && math.abs(despues - antes) <= 1;
+    }
+
+    // Solo sube de uno en uno, al cerrar un duelo
+    function duelsCompletedOk(before, after) {
+      let antes = before.get('duelsCompleted', 0);
+      let despues = after.get('duelsCompleted', 0);
+      return antes is number && despues is number
+          && despues - antes >= 0 && despues - antes <= 1;
+    }
+
+    // Lo único que un usuario escribe en el doc de otro: al cerrar un duelo,
+    // duelsCompleted + 1 y el logro 'duelist' para el ganador (sin quitar nada).
+    function rivalRewardOk(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      let logrosAntes = before.get('achievements', []).toSet();
+      return changed.hasOnly(['duelsCompleted', 'achievements'])
+          && (!changed.hasAny(['duelsCompleted'])
+              || after.duelsCompleted == before.get('duelsCompleted', 0) + 1)
+          && (!changed.hasAny(['achievements'])
+              || (after.achievements is list
+                  && after.achievements.toSet().hasAll(logrosAntes)
+                  && after.achievements.toSet().difference(logrosAntes).hasOnly(['duelist'])));
+    }
+
     // Reglas para el documento de usuario
     match /users/{uid} {
       allow read: if request.auth != null;
@@ -14,16 +76,19 @@ service cloud.firestore {
       // Crear el propio documento al registrarse. El rol solo puede ser 'user':
       // el admin de un despliegue nuevo se eleva manualmente desde la consola.
       allow create: if request.auth != null && request.auth.uid == uid
-                    && (!('role' in request.resource.data) || request.resource.data.role == 'user');
+                    && (!('role' in request.resource.data) || request.resource.data.role == 'user')
+                    && ownerFieldsOk({}, request.resource.data);
 
-      // El dueño puede modificar su documento sin cambiar su rol.
-      // Otros usuarios solo pueden tocar los campos de recompensas cruzadas
-      // que escribe el cliente al finalizar duelos (duelsCompleted, achievements).
+      // El dueño puede modificar su documento sin cambiar su rol y dentro de
+      // los límites de la economía. Otros usuarios solo pueden dar las
+      // recompensas de un duelo (rivalRewardOk).
       allow update: if request.auth != null
                     && (
                       (request.auth.uid == uid
-                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
-                      || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['duelsCompleted', 'achievements'])
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+                        && ownerFieldsOk(resource.data, request.resource.data))
+                      || (request.auth.uid != uid
+                        && rivalRewardOk(resource.data, request.resource.data))
                       || isAdmin()
                     );
 
@@ -47,13 +112,52 @@ service cloud.firestore {
                     && request.resource.data.color is string
                     && request.resource.data.difficulty is number
                     && request.resource.data.difficulty >= 1
-                    && request.resource.data.difficulty <= 5;
+                    && request.resource.data.difficulty <= 5
+                    && shortText(request.resource.data, 'notes', 1000);
       allow update: if request.auth != null
                     && (resource.data.userId == request.auth.uid || isAdmin())
                     && (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == resource.data.userId)
-                    && (!request.resource.data.keys().hasAny(['difficulty']) || (request.resource.data.difficulty is number && request.resource.data.difficulty >= 1 && request.resource.data.difficulty <= 5));
+                    && (!request.resource.data.keys().hasAny(['difficulty']) || (request.resource.data.difficulty is number && request.resource.data.difficulty >= 1 && request.resource.data.difficulty <= 5))
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['notes'])
+                        || shortText(request.resource.data, 'notes', 1000));
       allow delete: if request.auth != null
                     && (isAdmin() || (resource.data.userId == request.auth.uid && (request.time - resource.data.timestamp) < duration.value(5, 'm')));
+    }
+
+    // SEG-3: una reacción solo añade o quita el uid propio de la lista de un
+    // emoji. Si la lista queda vacía, la app borra la clave (get → []).
+    function reactionOk(before, after, emoji) {
+      let antes = before.get(emoji, []);
+      let despues = after.get(emoji, []);
+      return despues == antes
+          || (!(request.auth.uid in antes) && despues == antes.concat([request.auth.uid]))
+          || (request.auth.uid in antes && despues == antes.removeAll([request.auth.uid]));
+    }
+
+    // Los 6 emojis fijos de chat_screen.dart, y como mucho uno por escritura
+    function reactionsOk(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return after is map
+          && changed.size() <= 1
+          && changed.hasOnly(['👍', '💩', '😂', '🔥', '👏', '👑'])
+          && reactionOk(before, after, '👍')
+          && reactionOk(before, after, '💩')
+          && reactionOk(before, after, '😂')
+          && reactionOk(before, after, '🔥')
+          && reactionOk(before, after, '👏')
+          && reactionOk(before, after, '👑');
+    }
+
+    // Retos de minijuego: solo la entrada propia de attempts y el líder
+    function metadataOk(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return after is map
+          && changed.hasOnly(['attempts', 'leaderName', 'leaderScore'])
+          && (!changed.hasAny(['attempts'])
+              || (after.attempts is map
+                  && after.attempts.diff(before.get('attempts', {})).affectedKeys()
+                      .hasOnly([request.auth.uid])))
+          && shortText(after, 'leaderName', 100);
     }
 
     // Reglas para el chat
@@ -65,15 +169,21 @@ service cloud.firestore {
       allow create: if request.auth != null
                     && request.resource.data.timestamp is timestamp
                     && request.resource.data.content is string
+                    && request.resource.data.content.size() <= 2000
                     && (
                       request.resource.data.userId == request.auth.uid
                       || (request.resource.data.userId == 'system'
                           && request.resource.data.type == 'system'
                           && request.resource.data.senderUid == request.auth.uid)
                     );
-      // Solo pueden modificarse reacciones y metadata (intentos de retos)
+      // Solo pueden modificarse reacciones y metadata (intentos de retos), y
+      // cada uno solo en lo que toca a quien escribe
       allow update: if request.auth != null
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'metadata']);
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'metadata'])
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions'])
+                        || reactionsOk(resource.data.get('reactions', {}), request.resource.data.reactions))
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['metadata'])
+                        || metadataOk(resource.data.get('metadata', {}), request.resource.data.metadata));
       // Borrar: el dueño del mensaje o un administrador
       allow delete: if request.auth != null
                     && (resource.data.userId == request.auth.uid || isAdmin());

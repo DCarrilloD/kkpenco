@@ -12,6 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../utils/error_messages.dart';
+import '../utils/text_limits.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/push_notification_service.dart';
@@ -254,6 +255,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 20),
                   TextField(
                     controller: nameController,
+                    inputFormatters: [LengthLimitingTextInputFormatter(maxUsernameLength)],
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
                       labelText: 'Nombre de usuario',

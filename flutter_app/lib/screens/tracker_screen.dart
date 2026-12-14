@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/error_messages.dart';
+import '../utils/text_limits.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
@@ -1097,6 +1098,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                   // Notas
                   TextField(
                     controller: _notesController,
+                    inputFormatters: [LengthLimitingTextInputFormatter(maxNotesLength)],
                     style: const TextStyle(color: Colors.white),
                     maxLines: 2,
                     decoration: InputDecoration(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -8,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_user.dart';
+import '../utils/text_limits.dart';
 
 // Bandera global para simulación en plataformas no configuradas
 bool useMockData = false;
@@ -252,8 +254,13 @@ class AuthService {
       if (doc.exists) return;
 
       final fallbackName = user.email?.split('@').first ?? 'Sin Nombre';
+      // SEG-5: el nombre de Google no pasa por la UI; se corta igual que ella
+      final username = (user.displayName ?? fallbackName)
+          .characters
+          .take(maxUsernameLength)
+          .toString();
       await docRef.set({
-        'username': user.displayName ?? fallbackName,
+        'username': username,
         'email': user.email?.trim().toLowerCase(),
         'role': 'user',
         if (user.photoURL != null) 'photoURL': user.photoURL,

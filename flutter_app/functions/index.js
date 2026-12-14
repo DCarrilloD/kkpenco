@@ -292,8 +292,9 @@ exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
 // sustituye el historial. Orden seguro: primero se escriben los nuevos y
 // después se borran los antiguos (leídos antes); si algo falla a medias
 // puede haber duplicados, pero nunca se pierde el historial, y reintentar lo
-// deja bien. Los contadores del doc del usuario (achStats, rachas...) los
-// recalcula el cliente, que tiene la lógica de logros.
+// deja bien. La función fija poopCount y lastPoop; el resto de contadores del
+// doc del usuario (achStats, rachas...) los recalcula el cliente, que tiene
+// la lógica de logros.
 const MAX_BACKUP_EVENTS = 5000;
 
 function finiteNumber(v) {
@@ -397,6 +398,18 @@ exports.restoreBackup = onCall(
       const deleted = oldSnap.docs.map((d) => writer.delete(d.ref));
       await writer.close();
       const deleteFailures = await countFailures(deleted);
+
+      // SEG-2: las reglas solo dejan al dueño mover poopCount de uno en uno,
+      // así que el total y el último registro los escribe la función. Las
+      // rachas y los meses dependen de la zona horaria y los calcula la app.
+      const newest = docs.reduce(
+        (max, d) => (max === null || d.timestamp.toMillis() > max.toMillis() ? d.timestamp : max),
+        null
+      );
+      await db.collection("users").doc(uid).set(
+        { poopCount: docs.length, lastPoop: newest || FieldValue.delete() },
+        { merge: true }
+      );
 
       logger.info("Copia restaurada", {
         uid,

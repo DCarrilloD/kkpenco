@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../utils/text_limits.dart';
 import '../widgets/responsive_layout.dart';
 import '../services/auth_service.dart';
 
@@ -160,6 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   if (_isSignUp) ...[
                     TextFormField(
                       controller: _usernameController,
+                      inputFormatters: [LengthLimitingTextInputFormatter(maxUsernameLength)],
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         labelText: 'Nombre de usuario',

@@ -2303,8 +2303,9 @@ class DatabaseService {
     });
 
     // 4. Recalcular contadores del doc de usuario desde los eventos importados:
-    // poopCount/lastPoop, rachas y achStats (dejarlo desincronizado rompía la
-    // evaluación incremental de logros de addEvent).
+    // rachas y achStats (dejarlo desincronizado rompía la evaluación
+    // incremental de logros de addEvent). poopCount y lastPoop ya los fijó
+    // restoreBackup: las reglas no dejan al cliente mover poopCount más de uno.
     final sortedByDate = List<KKEvent>.from(restored)
       ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
     final rebuiltStats = AchievementStats();
@@ -2317,9 +2318,6 @@ class DatabaseService {
 
     final userRef = _db.collection('users').doc(uid);
     statsBatch.update(userRef, {
-      'poopCount': restored.length,
-      if (newestFirst.isNotEmpty)
-        'lastPoop': Timestamp.fromDate(newestFirst.first.timestamp),
       'achStats': rebuiltStats.toMap(),
       'currentStreak': streak,
       'maxStreak': KKEvent.calculateMaxStreak(sortedByDate),
