@@ -1,19 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart'; // Para leer useMockData
 import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../models/achievement_stats.dart';
 import '../models/monthly_stat.dart';
+import '../repositories/chat_repository.dart';
 import '../repositories/economy_repository.dart';
+import '../repositories/firestore_chat_repository.dart';
 import '../repositories/firestore_economy_repository.dart';
+import '../repositories/mock_chat_repository.dart';
 import '../repositories/mock_economy_repository.dart';
 
 // Estructura para paginación
@@ -33,11 +34,6 @@ class DatabaseService {
   CollectionReference<KKEvent> get _eventsRef => _db.collection('events').withConverter<KKEvent>(
         fromFirestore: (snapshot, _) => KKEvent.fromFirestore(snapshot),
         toFirestore: (event, _) => event.toFirestore(),
-      );
-
-  CollectionReference<ChatMessage> get _chatRef => _db.collection('chat').withConverter<ChatMessage>(
-        fromFirestore: (snapshot, _) => ChatMessage.fromFirestore(snapshot),
-        toFirestore: (msg, _) => msg.toFirestore(),
       );
 
   // --- MOCK STORAGE EN MEMORIA ---
@@ -77,21 +73,10 @@ class DatabaseService {
     {'uid': 'user_4', 'username': 'Sonia', 'poopCount': 5, 'lastPoop': DateTime.now().subtract(const Duration(days: 2))},
   ];
 
-  static final List<ChatMessage> _mockChatMessages = [
-    ChatMessage(id: 'c1', userId: 'user_2', displayName: 'Carlos', content: '¿Quién va ganando hoy?', timestamp: DateTime.now().subtract(const Duration(minutes: 10))),
-    ChatMessage(id: 'c2', userId: 'user_3', displayName: 'Elena', content: '¡Yo llevo 2 hoy!', timestamp: DateTime.now().subtract(const Duration(minutes: 8))),
-    ChatMessage(id: 'c3', userId: 'mock_uid', displayName: 'David', content: 'Jajaja qué locura, yo acabo de registrar una Jurásica.', timestamp: DateTime.now().subtract(const Duration(minutes: 5))),
-  ];
-
   static final _rankingStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
-  static final _chatStreamController = StreamController<List<ChatMessage>>.broadcast();
   
   static final List<Map<String, dynamic>> _mockDuels = [];
   static final _duelsStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
-
-  // Presencia de escritura
-  static final Map<String, String> _mockTypingUsers = {};
-  static final _typingStreamController = StreamController<Map<String, String>>.broadcast();
 
   // Lista blanca Mock
   static final List<Map<String, dynamic>> _mockAuthorizedEmails = [
@@ -152,27 +137,8 @@ class DatabaseService {
         )));
       }
 
-      // Cargar Mensajes
-      final chatJson = prefs.getString('mock_chat');
-      if (chatJson != null) {
-        final List<dynamic> list = await compute(_parseJsonBackground, chatJson);
-        _mockChatMessages.clear();
-        _mockChatMessages.addAll(list.map((m) => ChatMessage(
-          id: m['id'] ?? '',
-          userId: m['userId'] ?? '',
-          displayName: m['username'] ?? '',
-          content: m['content'] ?? '',
-          timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-          type: m['type'] ?? 'text',
-          reactions: Map<String, List<String>>.from(
-            (m['reactions'] as Map<String, dynamic>? ?? {}).map(
-              (k, v) => MapEntry(k, List<String>.from(v ?? [])),
-            ),
-          ),
-          metadata: m['metadata'] as Map<String, dynamic>?,
-        )));
-        _chatStreamController.add(List.from(_mockChatMessages));
-      }
+      // Cargar Mensajes (los guarda el propio chat simulado)
+      await _mockChat.load();
 
       // Cargar Rankings
       final rankingsJson = prefs.getString('mock_rankings');
@@ -215,19 +181,6 @@ class DatabaseService {
         'longitude': e.longitude,
       }).toList());
       await prefs.setString('mock_events', eventsJson);
-
-      // Guardar Mensajes
-      final chatJson = jsonEncode(_mockChatMessages.map((m) => {
-        'id': m.id,
-        'userId': m.userId,
-        'username': m.displayName,
-        'content': m.content,
-        'timestamp': m.timestamp.toIso8601String(),
-        'type': m.type,
-        'reactions': m.reactions,
-        'metadata': m.metadata,
-      }).toList());
-      await prefs.setString('mock_chat', chatJson);
 
       // Guardar Rankings
       final rankingsJson = jsonEncode(_mockRankings.map((r) => {
@@ -863,304 +816,35 @@ class DatabaseService {
             }).toList());
   }
 
-  // --- CHAT (COS) ---
+  // --- CHAT (COS): en ChatRepository ---
 
-  // Obtener flujo de mensajes de chat en tiempo real
-  Stream<List<ChatMessage>> getChatMessages({int limit = 50}) {
-    if (useMockData) {
-      Future.microtask(() => _chatStreamController.add(List.from(_mockChatMessages)));
-      // Respetar el limit como la query real: los últimos N en orden cronológico
-      return _chatStreamController.stream.map((messages) =>
-          messages.length <= limit ? messages : messages.sublist(messages.length - limit));
-    }
-    return _chatRef
-        .orderBy('timestamp', descending: true)
-        .limit(limit)
-        .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => doc.data())
-            .toList()
-            .reversed // Para que se muestren en orden cronológico en la pantalla
-            .toList());
-  }
+  static final ChatRepository _firestoreChat = FirestoreChatRepository(
+    economy: _firestoreEconomy,
+    currentUserId: _currentUserId,
+    isAdmin: (uid) => DatabaseService().isAdminUser(uid),
+  );
+  static final MockChatRepository _mockChat =
+      MockChatRepository(economy: _mockEconomy, currentUserId: _currentUserId);
 
-  // Enviar mensaje de chat
-  Future<void> sendChatMessage(ChatMessage message) async {
-    if (useMockData) {
-      final newMockMsg = ChatMessage(
-        id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-        userId: message.userId,
-        displayName: message.displayName,
-        content: message.content,
-        timestamp: message.timestamp,
-        type: message.type,
-        reactions: message.reactions,
-        metadata: message.metadata,
-      );
-      _mockChatMessages.add(newMockMsg);
-      _chatStreamController.add(List.from(_mockChatMessages));
-      _saveMockData();
-      
-      if (message.type == 'share_poop') {
-        await _economy.grantChatReward(message.userId, ChatReward.share);
-        await unlockAchievement(message.userId, 'socializer', message.displayName);
-      }
-      if (message.type == 'image') {
-        await _economy.grantChatReward(message.userId, ChatReward.photo);
-        final prefs = await SharedPreferences.getInstance();
-        final count = (prefs.getInt('photo_count_${message.userId}') ?? 0) + 1;
-        await prefs.setInt('photo_count_${message.userId}', count);
-        if (count >= 5) {
-          await unlockAchievement(message.userId, 'toilet_photo', message.displayName);
-        }
-      }
-      return;
-    }
-    // Los mensajes de sistema van firmados con el uid real del emisor:
-    // las reglas de Firestore exigen senderUid == request.auth.uid
-    var messageToSend = message;
-    if (message.userId == 'system' && message.senderUid == null) {
-      messageToSend = message.copyWith(senderUid: AuthService().currentUser?.uid);
-    }
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  ChatRepository get _chat => useMockData ? _mockChat : _firestoreChat;
 
-    // Subir la foto a Storage y guardar la URL de descarga: la ruta local
-    // solo existe en el dispositivo del emisor
-    final localPath = message.metadata?['imagePath'] as String?;
-    if (message.type == 'image' && localPath != null && !localPath.startsWith('http')) {
-      final storageRef = FirebaseStorage.instance
-          .ref('chat_images/${message.userId}/${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await storageRef.putFile(
-        File(localPath),
-        SettableMetadata(contentType: 'image/jpeg'),
-      );
-      final downloadUrl = await storageRef.getDownloadURL();
-      messageToSend = messageToSend.copyWith(
-        metadata: {...messageToSend.metadata!, 'imagePath': downloadUrl},
-      );
-    }
+  static String? _currentUserId() => AuthService().currentUser?.uid;
 
-    await _chatRef.add(messageToSend);
-    if (message.type == 'share_poop') {
-      await _economy.grantChatReward(message.userId, ChatReward.share);
-      await unlockAchievement(message.userId, 'socializer', message.displayName);
-    }
-    if (message.type == 'image') {
-      await _economy.grantChatReward(message.userId, ChatReward.photo);
-      final userRef = _db.collection('users').doc(message.userId);
-      await userRef.set({
-        'photoCount': FieldValue.increment(1),
-      }, SetOptions(merge: true));
-      final userSnap = await userRef.get();
-      final count = userSnap.data()?['photoCount'] as int? ?? 0;
-      if (count >= 5) {
-        await unlockAchievement(message.userId, 'toilet_photo', message.displayName);
-      }
-    }
-  }
+  Stream<List<ChatMessage>> getChatMessages({int limit = 50}) =>
+      _chat.getChatMessages(limit: limit);
 
-  // Eliminar mensaje de chat (solo emisor o administrador)
-  Future<void> deleteChatMessage(String messageId) async {
-    final currentUserId = AuthService().currentUser?.uid;
-    if (currentUserId == null) {
-      throw Exception("Usuario no autenticado.");
-    }
+  Future<void> sendChatMessage(ChatMessage message) => _chat.sendChatMessage(message);
 
-    if (useMockData) {
-      _mockChatMessages.removeWhere((m) => m.id == messageId);
-      _chatStreamController.add(List.from(_mockChatMessages));
-      _saveMockData();
-      return;
-    }
+  Future<void> deleteChatMessage(String messageId) => _chat.deleteChatMessage(messageId);
 
-    final docRef = _db.collection('chat').doc(messageId);
-    final doc = await docRef.get();
-    if (!doc.exists) {
-      throw Exception("El mensaje no existe.");
-    }
+  Future<void> reactToMessage(String messageId, String emoji, String userId) =>
+      _chat.reactToMessage(messageId, emoji, userId);
 
-    final data = doc.data() as Map<String, dynamic>;
-    final senderId = data['userId'] ?? '';
-    final bool isAdmin = await isAdminUser(currentUserId);
+  Future<void> setTypingStatus(String userId, String username, bool isTyping) =>
+      _chat.setTypingStatus(userId, username, isTyping);
 
-    if (senderId == currentUserId || isAdmin) {
-      await docRef.delete();
-    } else {
-      throw Exception("No tienes permisos para eliminar este mensaje.");
-    }
-  }
-
-  // --- REACCIONES ---
-  Future<void> reactToMessage(String messageId, String emoji, String userId) async {
-    if (useMockData) {
-      for (var msg in _mockChatMessages) {
-        if (msg.id == messageId) {
-          final currentList = List<String>.from(msg.reactions[emoji] ?? []);
-          bool isAdding = false;
-          if (currentList.contains(userId)) {
-            currentList.remove(userId);
-          } else {
-            currentList.add(userId);
-            isAdding = true;
-          }
-          final newReactions = Map<String, List<String>>.from(msg.reactions);
-          if (currentList.isEmpty) {
-            newReactions.remove(emoji);
-          } else {
-            newReactions[emoji] = currentList;
-          }
-          final newMsg = ChatMessage(
-            id: msg.id,
-            userId: msg.userId,
-            displayName: msg.displayName,
-            content: msg.content,
-            timestamp: msg.timestamp,
-            type: msg.type,
-            reactions: newReactions,
-            metadata: msg.metadata,
-          );
-          final idx = _mockChatMessages.indexOf(msg);
-          _mockChatMessages[idx] = newMsg;
-          _chatStreamController.add(List.from(_mockChatMessages));
-          
-          if (isAdding) {
-            await _economy.grantChatReward(userId, ChatReward.reaction);
-            final prefs = await SharedPreferences.getInstance();
-            final countKey = 'reaction_count_$userId';
-            final count = (prefs.getInt(countKey) ?? 0) + 1;
-            await prefs.setInt(countKey, count);
-            if (count >= 10) {
-              await unlockAchievement(userId, 'critic', null);
-            }
-          }
-          _saveMockData();
-          break;
-        }
-      }
-      return;
-    }
-
-    bool shouldUnlockCritic = false;
-    bool wasAdded = false;
-    final docRef = _db.collection('chat').doc(messageId);
-    await _db.runTransaction((transaction) async {
-      final snapshot = await transaction.get(docRef);
-      if (!snapshot.exists) return;
-      final data = snapshot.data() as Map<String, dynamic>;
-      final reactionsData = data['reactions'] as Map<String, dynamic>? ?? {};
-      
-      final currentList = List<String>.from(reactionsData[emoji] ?? []);
-      final bool isAdding = !currentList.contains(userId);
-      wasAdded = isAdding;
-      if (currentList.contains(userId)) {
-        currentList.remove(userId);
-      } else {
-        currentList.add(userId);
-      }
-
-      // Sin reacciones de ese emoji se borra la clave (como en mock): una
-      // lista vacía pintaba un chip «👍 0» en el chat.
-      if (currentList.isEmpty) {
-        reactionsData.remove(emoji);
-      } else {
-        reactionsData[emoji] = currentList;
-      }
-      transaction.update(docRef, {'reactions': reactionsData});
-
-      if (isAdding) {
-        final userRef = _db.collection('users').doc(userId);
-        final userSnap = await transaction.get(userRef);
-        int currentCount = 0;
-        if (userSnap.exists) {
-          currentCount = userSnap.data()?['reactionsCount'] as int? ?? 0;
-        }
-        final newCount = currentCount + 1;
-        transaction.set(userRef, {
-          'reactionsCount': newCount,
-        }, SetOptions(merge: true));
-        
-        if (newCount >= 10) {
-          shouldUnlockCritic = true;
-        }
-      }
-    });
-
-    if (wasAdded) {
-      await _economy.grantChatReward(userId, ChatReward.reaction);
-    }
-    if (shouldUnlockCritic) {
-      await unlockAchievement(userId, 'critic', null);
-    }
-  }
-
-  // --- PRESENCIA / ESCRITURA ---
-  Future<void> setTypingStatus(String userId, String username, bool isTyping) async {
-    if (useMockData) {
-      if (isTyping) {
-        _mockTypingUsers[userId] = username;
-      } else {
-        _mockTypingUsers.remove(userId);
-      }
-      _typingStreamController.add(Map.from(_mockTypingUsers));
-      return;
-    }
-
-    final docRef = _db.collection('typing').doc(userId);
-    if (isTyping) {
-      await docRef.set({
-        'username': username,
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-    } else {
-      await docRef.delete();
-    }
-  }
-
-  Stream<Map<String, String>> getTypingUsers() {
-    if (useMockData) {
-      Future.microtask(() => _typingStreamController.add(Map.from(_mockTypingUsers)));
-      return _typingStreamController.stream;
-    }
-
-    // Combina los snapshots de Firestore con un tick periódico para reevaluar el
-    // filtro de frescura (8 s) aunque no llegue un snapshot nuevo: si alguien
-    // cierra la app con typing=true, su doc queda huérfano y de otro modo los
-    // demás lo verían "escribiendo…" hasta que otro evento disparase un snapshot.
-    QuerySnapshot<Map<String, dynamic>>? lastSnap;
-
-    Map<String, String> build() {
-      final map = <String, String>{};
-      final snap = lastSnap;
-      if (snap == null) return map;
-      for (var doc in snap.docs) {
-        final timestamp = doc.data()['timestamp'] as Timestamp?;
-        if (timestamp != null &&
-            DateTime.now().difference(timestamp.toDate()).inSeconds < 8) {
-          map[doc.id] = doc.data()['username'] ?? 'Usuario';
-        }
-      }
-      return map;
-    }
-
-    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sub;
-    Timer? ticker;
-    late final StreamController<Map<String, String>> controller;
-    controller = StreamController<Map<String, String>>(
-      onListen: () {
-        sub = _db.collection('typing').snapshots().listen((snap) {
-          lastSnap = snap;
-          controller.add(build());
-        }, onError: controller.addError);
-        ticker = Timer.periodic(const Duration(seconds: 3), (_) {
-          if (lastSnap != null) controller.add(build());
-        });
-      },
-      onCancel: () async {
-        await sub?.cancel();
-        ticker?.cancel();
-      },
-    );
-    return controller.stream;
-  }
+  Stream<Map<String, String>> getTypingUsers() => _chat.getTypingUsers();
 
   // Recalcular y actualizar rachas en base de datos (modo mock y borrados;
   // el alta con Firebase real actualiza la racha dentro del batch de addEvent)
