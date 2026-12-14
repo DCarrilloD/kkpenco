@@ -92,8 +92,8 @@ class AuthService {
     // el documento con role:'admin' (ver firestore.rules), así que el admin de un
     // despliegue nuevo se eleva manualmente desde la consola. Antes se intentaba
     // 'admin' para el primer usuario, lo que hacía fallar su propio registro.
-    // (La lista blanca sigue desactivada; si se reactiva, habrá que repensar la
-    // lectura previa al registro.)
+    // La lista blanca la comprueba el servidor al crear la cuenta (función
+    // checkWhitelist), así que la app no necesita leerla.
     try {
       final userCredential = await _auth.createUserWithEmailAndPassword(
         email: cleanEmail,
@@ -167,6 +167,9 @@ class AuthService {
         return 'Ya existe una cuenta con ese correo pero con otro método de acceso.';
       case 'operation-not-allowed':
         return 'Este método de acceso no está habilitado en Firebase (Authentication → Sign-in method).';
+      // La única función de bloqueo es la lista blanca (checkWhitelist)
+      case 'blocking-function-error-response':
+        return 'Tu correo no está en la lista de invitados de KKpenco. Pide al administrador que te añada.';
       default:
         return 'Ocurrió un error de autenticación. Código: $code';
     }

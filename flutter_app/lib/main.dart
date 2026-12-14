@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -24,6 +25,23 @@ import 'screens/ranking_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/profile_screen.dart';
 
+/// App Check (SEG-1). Mientras no se active la aplicación en la consola
+/// (Firebase → App Check) solo mide; después Firestore, Storage y Functions
+/// rechazan las peticiones sin un token válido. En debug usa el proveedor de
+/// depuración: su token sale en el log y hay que registrarlo en la consola.
+Future<void> _activateAppCheck() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  try {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kDebugMode
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+    );
+  } catch (e) {
+    debugPrint('No se pudo activar App Check: $e');
+  }
+}
+
 @pragma('vm:entry-point')
 Future<void> interactiveCallback(Uri? uri) async {
   if (uri == null) return;
@@ -38,6 +56,9 @@ Future<void> interactiveCallback(Uri? uri) async {
   } catch (e) {
     // Si ya está inicializado
   }
+  // Con la app cerrada este isolate arranca solo: sin App Check, sus
+  // escrituras fallarían cuando se active la aplicación en la consola
+  await _activateAppCheck();
 
   // Rutas de los widgets: kkpenco://express?consistency=X (botonera) y
   // kkpenco://mojona (botón 1x1 con armado en dos toques)
@@ -251,6 +272,7 @@ Future<bool> _initFirebase() async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
     debugPrint("Firebase inicializado correctamente.");
+    await _activateAppCheck();
     return true;
   } catch (e) {
     debugPrint("Error al inicializar Firebase: $e");

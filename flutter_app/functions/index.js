@@ -13,6 +13,10 @@ const {
 } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const {
+  beforeUserCreated,
+  HttpsError: AuthHttpsError,
+} = require("firebase-functions/v2/identity");
 const { logger } = require("firebase-functions");
 const admin = require("firebase-admin");
 
@@ -652,3 +656,23 @@ exports.migratePrivacy = onCall(
     return { ...counts, failed };
   }
 );
+
+// 9) Lista blanca (SEG-1). Antes de crear una cuenta, por email o con Google,
+// su correo tiene que estar en authorized_emails, que gestiona el admin desde
+// su panel; la app recibe el error 'blocking-function-error-response'. Las
+// cuentas que ya existen no pasan por aquí. Requiere haber pasado el proyecto
+// a Identity Platform (consola → Authentication → Settings).
+exports.checkWhitelist = beforeUserCreated(async (event) => {
+  const email = ((event.data && event.data.email) || "").trim().toLowerCase();
+  const ref = email ? db.collection("authorized_emails").doc(email) : null;
+  const snap = ref ? await ref.get() : null;
+  if (!snap || !snap.exists) {
+    logger.info("Registro rechazado por la lista blanca", { email });
+    throw new AuthHttpsError(
+      "permission-denied",
+      "Tu correo no está en la lista de invitados."
+    );
+  }
+  // El panel de admin muestra quién de la lista ya tiene cuenta
+  await ref.update({ registered: true });
+});

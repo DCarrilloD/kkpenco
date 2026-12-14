@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp as initAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { initializeApp } from 'firebase/app';
 import {
@@ -33,8 +34,13 @@ const cloudFunctions = createRequire(import.meta.url)('../functions/index.js');
 const llamar = (nombre, datos) => httpsCallable(functions, nombre)(datos);
 const haceHoras = (h) => Date.now() - h * 3600 * 1000;
 
+// SEG-1: checkWhitelist solo deja crear cuentas de la lista blanca
+const invitar = (email) =>
+  db.doc(`authorized_emails/${email}`).set({ email, role: 'user', registered: false });
+
 async function nuevaUsuaria(nombre) {
   const email = `${nombre.toLowerCase()}-${Date.now()}@test.com`;
+  await invitar(email);
   const { user } = await createUserWithEmailAndPassword(auth, email, '123456');
   await db.doc(`users/${user.uid}`).set({ username: nombre, role: 'user' });
   return user.uid;
@@ -134,6 +140,21 @@ describe('deleteMyAccount (BUG-11)', () => {
       assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
     }
     assert.ok((await db.doc('chat/ajeno').get()).exists);
+  });
+});
+
+describe('checkWhitelist (SEG-1)', () => {
+  test('sin estar en la lista no se puede crear la cuenta', async () => {
+    const email = `intrusa-${Date.now()}@test.com`;
+    await assert.rejects(createUserWithEmailAndPassword(auth, email, '123456'));
+    await assert.rejects(getAdminAuth().getUserByEmail(email), { code: 'auth/user-not-found' });
+  });
+
+  test('con el correo en la lista se crea y queda marcada como registrada', async () => {
+    const email = `invitada-${Date.now()}@test.com`;
+    await invitar(email);
+    await createUserWithEmailAndPassword(auth, email, '123456');
+    assert.equal((await db.doc(`authorized_emails/${email}`).get()).get('registered'), true);
   });
 });
 
