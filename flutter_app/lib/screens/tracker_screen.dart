@@ -831,30 +831,35 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   Widget _buildDifficultyChip(int level) {
     final isSelected = _difficulty == level;
     return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.lightImpact();
-          setState(() => _difficulty = level);
-        },
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.brown[900]?.withAlpha(102) : const Color(0xFF1E1E1E),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? Colors.brown[400]! : Colors.transparent,
-              width: 1.5,
+      child: Semantics(
+        label: 'Dificultad $level',
+        selected: isSelected,
+        button: true,
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            setState(() => _difficulty = level);
+          },
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: isSelected ? Colors.brown[900]?.withAlpha(102) : const Color(0xFF1E1E1E),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isSelected ? Colors.brown[400]! : Colors.transparent,
+                width: 1.5,
+              ),
             ),
-          ),
-          child: Text(
-            '$level',
-            textAlign: TextAlign.center,
-            semanticsLabel: 'Dificultad $level',
-            style: TextStyle(
-              color: isSelected ? Colors.white : Colors.grey[500],
-              fontSize: 16,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            child: Text(
+              '$level',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.grey[500],
+                fontSize: 16,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
             ),
           ),
         ),

@@ -339,24 +339,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _authService.usesPassword ? _emailPasswordController.text : null,
         newEmail: _newEmailController.text.trim(),
       );
+      // Con Google la reautenticación abre el navegador y puede tardar: la
+      // pantalla puede haberse cerrado entretanto
+      if (!mounted) return;
       setState(() {
-        _successMessage = 'Se ha enviado un correo de confirmación (o cambiado directo).';
+        _successMessage = 'Te hemos enviado un correo al nuevo email: el cambio se aplica al pulsar el enlace.';
         _emailPasswordController.clear();
         _newEmailController.clear();
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = mensajeDeError(e);
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cambiar email: $_errorMessage'), backgroundColor: Colors.redAccent),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al cambiar email: $_errorMessage'), backgroundColor: Colors.redAccent),
+      );
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -1454,8 +1458,8 @@ class _DangerZone extends StatelessWidget {
 }
 
 class _DeleteAccountDialog extends StatefulWidget {
-  final dynamic authService;
-  final dynamic dbService;
+  final AuthService authService;
+  final DatabaseService dbService;
 
   const _DeleteAccountDialog({
     required this.authService,
@@ -1469,7 +1473,7 @@ class _DeleteAccountDialog extends StatefulWidget {
 class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   final _passwordController = TextEditingController();
   // Las cuentas de Google confirman eligiendo de nuevo su cuenta (BUG-3)
-  late final bool _usesPassword = widget.authService.usesPassword as bool;
+  late final bool _usesPassword = widget.authService.usesPassword;
   String? _localError;
   bool _dialogLoading = false;
 
@@ -1491,6 +1495,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       _localError = null;
     });
 
+    String? unregisteredUid;
     try {
       final user = widget.authService.currentUser;
       if (user == null) throw Exception("Usuario no identificado");
@@ -1500,18 +1505,28 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         await widget.dbService.deleteAllUserData(user.uid);
         await widget.authService.deleteAccount(password);
       } else {
+        // Primero confirmar la identidad: con Google, cerrar el selector es
+        // habitual y no debe dejar el móvil sin pushes (BUG-3)
+        await widget.authService.reauthenticate(password);
         // Este dispositivo deja de ser destinatario de pushes
         await PushNotificationService().unregisterDeviceForUser(user.uid);
+        unregisteredUid = user.uid;
         // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
         // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
         // con las reglas de Firestore y fallaba siempre.
-        await widget.authService.deleteMyAccountRemote(password);
+        await widget.authService.deleteMyAccountRemote();
       }
 
       if (mounted) {
         Navigator.pop(context, true);
       }
     } catch (e) {
+      // El borrado falló con la cuenta aún viva: volver a recibir pushes
+      final uid = unregisteredUid;
+      if (uid != null) {
+        final push = PushNotificationService();
+        unawaited(push.init().then((_) => push.registerDeviceForUser(uid)));
+      }
       if (!mounted) return;
       setState(() {
         _dialogLoading = false;

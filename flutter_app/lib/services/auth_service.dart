@@ -485,7 +485,16 @@ class AuthService {
       throw Exception('Usuario no autenticado.');
     }
     if (!usesPassword) {
-      await user.reauthenticateWithProvider(GoogleAuthProvider());
+      // login_hint propone la cuenta de la sesión: elegir otra daría
+      // 'user-mismatch'. Se usa el email de Google, no el de Auth, que puede
+      // haber cambiado con changeEmail.
+      final google = user.providerData
+          .where((p) => p.providerId == GoogleAuthProvider.PROVIDER_ID)
+          .firstOrNull;
+      final hint = google?.email ?? user.email;
+      final provider = GoogleAuthProvider();
+      if (hint != null) provider.setCustomParameters({'login_hint': hint});
+      await user.reauthenticateWithProvider(provider);
       return;
     }
     if (user.email == null || password == null || password.isEmpty) {
@@ -522,11 +531,11 @@ class AuthService {
   /// permiten al dueño borrar su doc de `users` ni sus eventos de más de 5
   /// minutos, así que el antiguo batch de cliente fallaba siempre. La función
   /// borra eventos + monthly_stats + doc de usuario + Storage y, al final, el
-  /// usuario de Auth. Aquí solo se reautentica, se llama y se cierra la
-  /// sesión local (el usuario ya no existe en el servidor).
-  Future<void> deleteMyAccountRemote(String? password) async {
-    await reauthenticate(password);
-
+  /// usuario de Auth. Aquí solo se llama y se cierra la sesión local (el
+  /// usuario ya no existe en el servidor). Quien llama debe haber pasado
+  /// antes por [reauthenticate]: con Google, repetirla aquí volvería a abrir
+  /// el selector de cuentas.
+  Future<void> deleteMyAccountRemote() async {
     try {
       await FirebaseFunctions.instance
           .httpsCallable('deleteMyAccount')
@@ -536,8 +545,10 @@ class AuthService {
     }
 
     // El usuario de Auth ya no existe en el servidor: cerrar la sesión local
-    // para que authStateChanges lleve de vuelta a la pantalla de login.
-    await _auth.signOut();
+    // para que authStateChanges lleve de vuelta a la pantalla de login. Con
+    // signOut() se cierra también la de Google: si no, el siguiente «Entrar
+    // con Google» reutilizaría la cuenta borrada sin preguntar.
+    await signOut();
   }
 
   // Gestión de biometría
