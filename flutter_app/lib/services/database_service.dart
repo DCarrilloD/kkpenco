@@ -903,11 +903,11 @@ class DatabaseService {
       _saveMockData();
       
       if (message.type == 'share_poop') {
-        await addKcoins(message.userId, 10);
+        await _economy.grantChatReward(message.userId, ChatReward.share);
         await unlockAchievement(message.userId, 'socializer', message.displayName);
       }
       if (message.type == 'image') {
-        await addKcoins(message.userId, 15);
+        await _economy.grantChatReward(message.userId, ChatReward.photo);
         final prefs = await SharedPreferences.getInstance();
         final count = (prefs.getInt('photo_count_${message.userId}') ?? 0) + 1;
         await prefs.setInt('photo_count_${message.userId}', count);
@@ -942,11 +942,11 @@ class DatabaseService {
 
     await _chatRef.add(messageToSend);
     if (message.type == 'share_poop') {
-      await addKcoins(message.userId, 10);
+      await _economy.grantChatReward(message.userId, ChatReward.share);
       await unlockAchievement(message.userId, 'socializer', message.displayName);
     }
     if (message.type == 'image') {
-      await addKcoins(message.userId, 15);
+      await _economy.grantChatReward(message.userId, ChatReward.photo);
       final userRef = _db.collection('users').doc(message.userId);
       await userRef.set({
         'photoCount': FieldValue.increment(1),
@@ -1024,7 +1024,7 @@ class DatabaseService {
           _chatStreamController.add(List.from(_mockChatMessages));
           
           if (isAdding) {
-            await addKcoins(userId, 2);
+            await _economy.grantChatReward(userId, ChatReward.reaction);
             final prefs = await SharedPreferences.getInstance();
             final countKey = 'reaction_count_$userId';
             final count = (prefs.getInt(countKey) ?? 0) + 1;
@@ -1086,7 +1086,7 @@ class DatabaseService {
     });
 
     if (wasAdded) {
-      await addKcoins(userId, 2);
+      await _economy.grantChatReward(userId, ChatReward.reaction);
     }
     if (shouldUnlockCritic) {
       await unlockAchievement(userId, 'critic', null);
@@ -1858,6 +1858,7 @@ class DatabaseService {
     await prefs.remove('zen_unlocked_skins_$uid');
     await prefs.remove('unlocked_achievements_$uid');
     await prefs.remove('equipped_title_$uid');
+    await prefs.remove('chat_rewards_$uid');
     _saveMockData();
   }
 

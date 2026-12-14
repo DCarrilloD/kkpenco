@@ -55,22 +55,51 @@ class FirestoreEconomyRepository implements EconomyRepository {
         'kcoins': FieldValue.increment(amount),
       }, SetOptions(merge: true));
 
-      // El logro solo puede desbloquearse con incrementos positivos, y una vez
-      // desbloqueado (o verificado en esta sesión) no hace falta releer el
-      // saldo tras cada increment: los minijuegos llaman esto muy a menudo.
-      if (amount > 0 && !_capitalistDone.contains(userId)) {
-        final doc = await userRef.get();
-        final data = doc.data();
-        final achievements = List<String>.from(data?['achievements'] ?? const []);
-        if (achievements.contains('caca_capitalist')) {
-          _capitalistDone.add(userId);
-        } else if ((data?['kcoins'] as int? ?? 0) >= 500) {
-          _capitalistDone.add(userId);
-          await unlockAchievement(userId, 'caca_capitalist');
-        }
-      }
+      // El logro solo puede desbloquearse con incrementos positivos
+      if (amount > 0) await _checkCapitalist(userId);
     } catch (e) {
       debugPrint('Error al agregar Kcoins: $e');
+    }
+  }
+
+  @override
+  Future<bool> grantChatReward(String userId, ChatReward reward, {DateTime? now}) async {
+    try {
+      // Contador y K$ en la misma transacción: dos reacciones a la vez no
+      // pueden colarse por encima del tope
+      final userRef = _db.collection('users').doc(userId);
+      final granted = await _db.runTransaction<bool>((transaction) async {
+        final snap = await transaction.get(userRef);
+        final next = nextChatRewards(
+            snap.data()?['chatRewards'], reward, now ?? DateTime.now());
+        if (next == null) return false;
+        transaction.set(userRef, {
+          'kcoins': FieldValue.increment(reward.kcoins),
+          'chatRewards': next,
+        }, SetOptions(merge: true));
+        return true;
+      });
+      if (granted) await _checkCapitalist(userId);
+      return granted;
+    } catch (e) {
+      debugPrint('Error al dar la recompensa del chat: $e');
+      return false;
+    }
+  }
+
+  // Desbloquea 'caca_capitalist' al llegar a 500 K$. Una vez desbloqueado (o
+  // verificado en esta sesión) no hace falta releer el saldo tras cada
+  // ingreso: los minijuegos y el chat lo llaman muy a menudo.
+  Future<void> _checkCapitalist(String userId) async {
+    if (_capitalistDone.contains(userId)) return;
+    final doc = await _db.collection('users').doc(userId).get();
+    final data = doc.data();
+    final achievements = List<String>.from(data?['achievements'] ?? const []);
+    if (achievements.contains('caca_capitalist')) {
+      _capitalistDone.add(userId);
+    } else if ((data?['kcoins'] as int? ?? 0) >= 500) {
+      _capitalistDone.add(userId);
+      await unlockAchievement(userId, 'caca_capitalist');
     }
   }
 

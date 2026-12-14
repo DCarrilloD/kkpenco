@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,6 +54,24 @@ class MockEconomyRepository implements EconomyRepository {
       }
     } catch (e) {
       debugPrint('Error al agregar Kcoins: $e');
+    }
+  }
+
+  @override
+  Future<bool> grantChatReward(String userId, ChatReward reward, {DateTime? now}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'chat_rewards_$userId';
+      final raw = prefs.getString(key);
+      final next = nextChatRewards(
+          raw == null ? null : jsonDecode(raw), reward, now ?? DateTime.now());
+      if (next == null) return false;
+      await prefs.setString(key, jsonEncode(next));
+      await addKcoins(userId, reward.kcoins);
+      return true;
+    } catch (e) {
+      debugPrint('Error al dar la recompensa del chat: $e');
+      return false;
     }
   }
 

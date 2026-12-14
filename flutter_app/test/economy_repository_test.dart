@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:kkpenco/models/chat_message.dart';
+import 'package:kkpenco/repositories/economy_repository.dart';
 import 'package:kkpenco/repositories/mock_economy_repository.dart';
 import 'package:kkpenco/services/auth_service.dart';
 import 'package:kkpenco/services/database_service.dart';
@@ -99,6 +101,67 @@ void main() {
       expect(powerups['passive_magnet'], isTrue);
       expect(powerups['magnet'], isFalse);
       expect(await saldo(), 0);
+    });
+  });
+
+  group('tope diario del chat', () {
+    final hoy = DateTime(2026, 12, 14, 10);
+    final manana = DateTime(2026, 12, 15, 0, 5);
+
+    test('nextChatRewards cuenta por día y corta en el tope', () {
+      var guardado = nextChatRewards(null, ChatReward.share, hoy);
+      expect(guardado, {'day': '2026-12-14', 'reaction': 0, 'share': 1, 'photo': 0});
+
+      for (var i = 1; i < ChatReward.share.dailyLimit; i++) {
+        guardado = nextChatRewards(guardado, ChatReward.share, hoy);
+      }
+      expect(guardado!['share'], 3);
+      expect(nextChatRewards(guardado, ChatReward.share, hoy), isNull);
+      // Las otras recompensas tienen su propio tope
+      expect(nextChatRewards(guardado, ChatReward.photo, hoy)!['photo'], 1);
+      // Al día siguiente vuelve a empezar, también para las demás
+      expect(nextChatRewards(guardado, ChatReward.share, manana),
+          {'day': '2026-12-15', 'reaction': 0, 'share': 1, 'photo': 0});
+      // Un valor raro guardado no rompe nada
+      expect(nextChatRewards('basura', ChatReward.photo, hoy)!['photo'], 1);
+    });
+
+    test('solo las 10 primeras reacciones del día dan K\$', () async {
+      var cobradas = 0;
+      for (var i = 0; i < 15; i++) {
+        if (await repo.grantChatReward(uid, ChatReward.reaction, now: hoy)) cobradas++;
+      }
+      expect(cobradas, 10);
+      expect(await saldo(), 50 + 10 * 2);
+
+      expect(await repo.grantChatReward(uid, ChatReward.reaction, now: manana), isTrue);
+      expect(await saldo(), 72);
+    });
+
+    test('en el chat, quitar y poner una reacción ya no da K\$ sin fin', () async {
+      final db = DatabaseService();
+      const yo = 'reaccionador_uid';
+      // 20 veces poner + quitar el mismo emoji en el mismo mensaje
+      for (var i = 0; i < 40; i++) {
+        await db.reactToMessage('c1', '👍', yo);
+      }
+      expect((await db.getUserZenProfile(yo))['kcoins'], 50 + 10 * 2);
+    });
+
+    test('compartir KKs da K\$ solo 3 veces al día', () async {
+      final db = DatabaseService();
+      const yo = 'compartidor_uid';
+      for (var i = 0; i < 5; i++) {
+        await db.sendChatMessage(ChatMessage(
+          id: '',
+          userId: yo,
+          displayName: 'Compartidor',
+          content: 'Mira mi KK',
+          timestamp: DateTime.now(),
+          type: 'share_poop',
+        ));
+      }
+      expect((await db.getUserZenProfile(yo))['kcoins'], 50 + 3 * 10);
     });
   });
 
