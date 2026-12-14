@@ -417,7 +417,7 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> with SingleTickerProviderStateMixin {
   int _currentIndex = 0;
   late final AnimationController _tabTransitionController;
-  late final Animation<double> _tabCurve;
+  late final CurvedAnimation _tabCurve;
   late final Animation<double> _tabOpacity;
   // La escala de partida depende del sentido del cambio (ver _switchTab)
   Animation<double> _tabScale = const AlwaysStoppedAnimation<double>(1.0);
@@ -506,6 +506,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
   @override
   void dispose() {
     _widgetClickSub?.cancel();
+    _tabCurve.dispose();
     _tabTransitionController.dispose();
     super.dispose();
   }

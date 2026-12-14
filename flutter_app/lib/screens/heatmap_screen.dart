@@ -79,8 +79,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     }
   }
 
+  // Cada resolución de países deja obsoletas las anteriores: con el turno de
+  // Nominatim pueden durar decenas de segundos, y un refresco a mitad lanzaba
+  // un segundo bucle que duplicaba peticiones y podía pisar el resultado
+  int _geoGen = 0;
+
   // Geocodificación inversa inteligente con caché local en SharedPreferences
-  Future<Map<String, String>?> _reverseGeocode(double lat, double lon) async {
+  Future<Map<String, String>?> _reverseGeocode(double lat, double lon, int gen) async {
     // Redondear a 2 decimales para la caché de zona (~1.1 km)
     final cacheKey = 'country_${lat.toStringAsFixed(2)}_${lon.toStringAsFixed(2)}';
     try {
@@ -94,9 +99,9 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       }
       
       // Nominatim admite como mucho 1 petición/s (REN-3): esperar turno y no
-      // lanzarla si mientras tanto se ha cerrado la pantalla
+      // lanzarla si mientras tanto se ha cerrado la pantalla o refrescado
       await _nominatimLimiter.wait();
-      if (!mounted) return null;
+      if (!mounted || gen != _geoGen) return null;
 
       // Consultar Nominatim (OpenStreetMap) con zoom=3 (nivel de país)
       final uri = Uri.parse(
@@ -126,7 +131,13 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
 
   // Resolver y agrupar cacas por países de forma asíncrona
   Future<void> _resolveCountries(List<KKEvent> geoEvents) async {
-    if (geoEvents.isEmpty || !mounted) return;
+    final gen = ++_geoGen;
+    if (!mounted) return;
+    if (geoEvents.isEmpty) {
+      // Una ronda anterior cortada por esta no apagaría la barra de progreso
+      setState(() => _resolvingCountries = false);
+      return;
+    }
     setState(() {
       _resolvingCountries = true;
     });
@@ -147,11 +158,12 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     // Geocodificar solo las zonas geográficas únicas
     final Map<String, Map<String, String>?> geocodedZones = {};
     for (var entry in uniqueZones.entries) {
-      // Si se cierra la pantalla, no seguir lanzando peticiones a Nominatim
-      if (!mounted) return;
-      final res = await _reverseGeocode(entry.value.latitude, entry.value.longitude);
+      // Si se cierra la pantalla o se refresca, no seguir con esta ronda
+      if (!mounted || gen != _geoGen) return;
+      final res = await _reverseGeocode(entry.value.latitude, entry.value.longitude, gen);
       geocodedZones[entry.key] = res;
     }
+    if (!mounted || gen != _geoGen) return;
 
     // Distribuir la respuesta de país a todos los eventos según su zona
     for (var event in geoEvents) {
@@ -251,7 +263,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
       }
     }
 
-    if (mounted) {
+    if (mounted && gen == _geoGen) {
       setState(() {
         _countries = conquests;
         _resolvingCountries = false;

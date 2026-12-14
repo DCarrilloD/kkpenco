@@ -57,6 +57,48 @@ void main() {
 
       expect((await db.getRecentGroupEvents()).length, n);
     });
+
+    test('cerrar sesión la vacía', () async {
+      final auth = AuthService();
+      await auth.signIn(email: 'david@test.com', password: 'x');
+      await DatabaseService().getRecentGroupEvents();
+      expect(DatabaseService.hasGroupEventsCache, isTrue);
+
+      await auth.signOut();
+      expect(DatabaseService.hasGroupEventsCache, isFalse);
+    });
+
+    test('una lectura en vuelo durante una invalidación no se guarda', () async {
+      final enVuelo = DatabaseService().getRecentGroupEvents();
+      DatabaseService.invalidateGroupEventsCache();
+
+      // La lectura devuelve su resultado, pero no lo deja en la caché: podía
+      // no incluir el cambio que provocó la invalidación
+      expect(await enVuelo, isA<List<KKEvent>>());
+      expect(DatabaseService.hasGroupEventsCache, isFalse);
+
+      // La siguiente lectura sí la rellena
+      await DatabaseService().getRecentGroupEvents();
+      expect(DatabaseService.hasGroupEventsCache, isTrue);
+    });
+
+    test('las escrituras propias la invalidan también al terminar', () async {
+      final auth = AuthService();
+      final db = DatabaseService();
+      await auth.signIn(email: 'david@test.com', password: 'x');
+      final user = auth.currentUser!;
+
+      // Una lectura lanzada mientras se registra la KK no deja la caché llena
+      // con datos anteriores al registro
+      final escritura = db.addEvent(buildEvent(user.uid, user.displayName));
+      final lectura = db.getRecentGroupEvents();
+      final saved = await escritura;
+      await lectura;
+      expect(DatabaseService.hasGroupEventsCache, isFalse);
+      expect((await db.getRecentGroupEvents()).any((e) => e.id == saved.id), isTrue);
+
+      await db.deleteEvent(saved);
+    });
   });
 
   group('RateLimiter (Nominatim)', () {

@@ -93,10 +93,14 @@ class WidgetDataService {
       if (uid == null) return;
 
       final users = FirebaseFirestore.instance.collection('users');
-      final me = (await users.doc(uid).get()).data();
+      // Doc propio y top 3 a la vez; sin red ambos salen de la caché local
+      final (meSnap, topSnap) = await (
+        users.doc(uid).get(),
+        users.orderBy('poopCount', descending: true).limit(3).get(),
+      ).wait;
+      final me = meSnap.data();
       if (me == null) return;
 
-      final topSnap = await users.orderBy('poopCount', descending: true).limit(3).get();
       final top = [
         for (final doc in topSnap.docs)
           {
@@ -104,17 +108,6 @@ class WidgetDataService {
             'count': doc.data()['poopCount'] ?? 0,
           },
       ];
-
-      // Posición = 1 + los que tienen más KKs (los empates comparten puesto).
-      // count() necesita el servidor: sin conexión se conserva la anterior.
-      int? position;
-      try {
-        final myCount = (me['poopCount'] as num?)?.toInt() ?? 0;
-        final ahead = await users.where('poopCount', isGreaterThan: myCount).count().get();
-        position = (ahead.count ?? 0) + 1;
-      } catch (e) {
-        debugPrint('Posición del widget no actualizada: $e');
-      }
 
       final now = DateTime.now();
       final achStats = (me['achStats'] as Map<String, dynamic>?) ?? {};
@@ -140,12 +133,25 @@ class WidgetDataService {
             'lastPoopMillis', '${lastPoop.millisecondsSinceEpoch}');
       }
       await HomeWidget.saveWidgetData<String>('lastStatus', 'ok');
-      if (position != null) {
-        await HomeWidget.saveWidgetData<String>('rankPosition', '$position');
-      }
       await HomeWidget.saveWidgetData<String>('rankTop', jsonEncode(top));
-
       await updateAllWidgets();
+
+      // Posición = 1 + los que tienen más KKs (los empates comparten puesto).
+      // Va al final y con timeout: count() necesita el servidor y no debe
+      // retrasar lo anterior (el isolate de background del widget dura poco).
+      // Si falla (p. ej. sin conexión), se conserva la posición anterior.
+      try {
+        final myCount = (me['poopCount'] as num?)?.toInt() ?? 0;
+        final ahead = await users
+            .where('poopCount', isGreaterThan: myCount)
+            .count()
+            .get()
+            .timeout(const Duration(seconds: 5));
+        await HomeWidget.saveWidgetData<String>('rankPosition', '${(ahead.count ?? 0) + 1}');
+        await updateAllWidgets();
+      } catch (e) {
+        debugPrint('Posición del widget no actualizada: $e');
+      }
     } catch (e) {
       // Los widgets son secundarios: un fallo aquí nunca debe romper la app.
       debugPrint('Error refrescando datos de widgets: $e');
