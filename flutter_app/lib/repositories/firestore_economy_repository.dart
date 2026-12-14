@@ -66,7 +66,11 @@ class FirestoreEconomyRepository implements EconomyRepository {
   Future<bool> grantChatReward(String userId, ChatReward reward, {DateTime? now}) async {
     try {
       // Contador y K$ en la misma transacción: dos reacciones a la vez no
-      // pueden colarse por encima del tope
+      // pueden colarse por encima del tope. A cambio, sin red la transacción
+      // falla y esa recompensa se pierde (addKcoins sí se encola). Solo pasa
+      // al compartir una KK: reaccionar ya iba en transacción y las fotos
+      // necesitan red para subirse. El tope es del cliente, no de las reglas
+      // (como los demás límites acumulados de la economía, D3a).
       final userRef = _db.collection('users').doc(userId);
       final granted = await _db.runTransaction<bool>((transaction) async {
         final snap = await transaction.get(userRef);
@@ -79,7 +83,11 @@ class FirestoreEconomyRepository implements EconomyRepository {
         }, SetOptions(merge: true));
         return true;
       });
-      if (granted) await _checkCapitalist(userId);
+      // Los K$ ya están dados: un fallo del logro no debe devolver false
+      if (granted) {
+        await _checkCapitalist(userId).catchError(
+            (Object e) => debugPrint('Error al comprobar caca_capitalist: $e'));
+      }
       return granted;
     } catch (e) {
       debugPrint('Error al dar la recompensa del chat: $e');
