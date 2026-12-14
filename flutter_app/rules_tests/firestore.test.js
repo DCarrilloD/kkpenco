@@ -18,6 +18,7 @@ import {
   doc,
   getCountFromServer,
   getDoc,
+  getDocs,
   increment,
   query,
   setDoc,
@@ -192,6 +193,24 @@ describe('users/{uid}/private', () => {
     await assertFails(getDoc(doc(como('bea'), 'users/ana/private/data')));
     await assertFails(setDoc(doc(como('bea'), 'users/ana/private/data'), { email: 'x' }));
     await assertFails(getDoc(doc(anonimo(), 'users/ana/private/data')));
+  });
+});
+
+// ARQ-3: el panel de estadísticas lee la evolución mensual de todo el grupo
+describe('users/{uid}/monthly_stats', () => {
+  test('con sesión se leen las de cualquiera; solo el dueño o el admin escriben', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'users/ana/monthly_stats/2026-03'), {
+        count: 4, estimatedWeight: 1200, month: '2026-03',
+      }));
+
+    const snap = await assertSucceeds(getDocs(collection(como('bea'), 'users/ana/monthly_stats')));
+    assert.equal(snap.size, 1);
+    await assertFails(getDocs(collection(anonimo(), 'users/ana/monthly_stats')));
+
+    await assertFails(setDoc(doc(como('bea'), 'users/ana/monthly_stats/2026-03'), { count: 99 }));
+    await assertSucceeds(setDoc(doc(como('ana'), 'users/ana/monthly_stats/2026-03'),
+      { count: increment(1) }, { merge: true }));
   });
 });
 

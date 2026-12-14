@@ -7,7 +7,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_messages.dart';
 import '../models/event.dart';
+import '../models/monthly_stat.dart';
 import '../services/database_service.dart';
+import '../widgets/monthly_evolution_chart.dart';
 import '../widgets/shimmer_loading.dart';
 
 class StatsPanelScreen extends StatefulWidget {
@@ -24,6 +26,8 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
   List<KKEvent> _allEvents = [];
   Map<String, String> _userNamesMap = {}; // userId -> display name
   String? _selectedUserId; // Para la vista detallada de usuario
+  // Evolución mensual por usuario (monthly_stats): una lectura por usuario
+  final Map<String, Future<List<MonthlyStat>>> _monthlyStats = {};
 
   // Variables de filtrado por año
   String _selectedYear = 'Todos';
@@ -1440,8 +1444,54 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          const Divider(color: Colors.grey),
+          const SizedBox(height: 8),
+          const Text(
+            'Evolución Mensual 📅',
+            style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          _buildMonthlyEvolution(_selectedUserId!),
         ],
       ),
+    );
+  }
+
+  // Sale del histórico completo del usuario (monthly_stats), no de los
+  // eventos recientes de la caché: con el año elegido o los últimos 12 meses.
+  Widget _buildMonthlyEvolution(String userId) {
+    final future = _monthlyStats.putIfAbsent(
+      userId,
+      () => _dbService.getMonthlyStats(userId),
+    );
+    return FutureBuilder<List<MonthlyStat>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'No se pudo cargar la evolución mensual.',
+                  style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _monthlyStats.remove(userId)),
+                child: const Text('Reintentar'),
+              ),
+            ],
+          );
+        }
+        if (!snapshot.hasData) {
+          return const ShimmerLoading(width: double.infinity, height: 130, borderRadius: 10);
+        }
+        return MonthlyEvolutionChart(
+          stats: snapshot.data!,
+          year: int.tryParse(_selectedYear), // 'Todos' → últimos 12 meses
+        );
+      },
     );
   }
 
