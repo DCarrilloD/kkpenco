@@ -10,6 +10,10 @@ import '../shared_game_components.dart' show PoopSkinDrawer, GameAudio, Floating
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
+// REN-4: un único generador para todo el juego; antes se creaba un Random()
+// por enemigo, láser, partícula y frame
+final Random _rng = Random();
+
 class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDetection {
   final String equippedSkin;
   final bool hasInitialTripleShot;
@@ -125,7 +129,7 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
 
     // Golden UFO Spawner
     if (ufoTimer > 25.0) {
-      if (Random().nextDouble() < 0.4 && !isBossActive) {
+      if (_rng.nextDouble() < 0.4 && !isBossActive) {
         add(InvaderEnemy(type: 'ufo', maxHp: 3, bossType: 'none', visualType: 'ufo')
           ..position = Vector2(-20, size.y * 0.06)
           ..velocity = Vector2(100.0, 0));
@@ -274,9 +278,8 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
   @override
   void render(Canvas canvas) {
     if (shakeTimer > 0) {
-      final rand = Random();
-      final dx = (rand.nextDouble() - 0.5) * 2 * shakeIntensity;
-      final dy = (rand.nextDouble() - 0.5) * 2 * shakeIntensity;
+      final dx = (_rng.nextDouble() - 0.5) * 2 * shakeIntensity;
+      final dy = (_rng.nextDouble() - 0.5) * 2 * shakeIntensity;
       canvas.save();
       canvas.translate(dx, dy);
       super.render(canvas);
@@ -299,13 +302,12 @@ class DeepSpaceBackground extends PositionComponent with HasGameReference<PoopIn
   @override
   void onMount() {
     super.onMount();
-    final rand = Random();
     for (int i = 0; i < 40; i++) {
       _stars.add(GameStar(
-        x: rand.nextDouble() * game.size.x,
-        y: rand.nextDouble() * game.size.y,
-        speed: 20.0 + rand.nextDouble() * 80.0,
-        size: 0.5 + rand.nextDouble() * 2.0,
+        x: _rng.nextDouble() * game.size.x,
+        y: _rng.nextDouble() * game.size.y,
+        speed: 20.0 + _rng.nextDouble() * 80.0,
+        size: 0.5 + _rng.nextDouble() * 2.0,
       ));
     }
     _rebuildStaticLayer();
@@ -351,7 +353,7 @@ class DeepSpaceBackground extends PositionComponent with HasGameReference<PoopIn
       star.y += star.speed * dt;
       if (star.y > game.size.y) {
         star.y = 0;
-        star.x = Random().nextDouble() * game.size.x;
+        star.x = _rng.nextDouble() * game.size.x;
       }
     }
   }
@@ -362,15 +364,18 @@ class DeepSpaceBackground extends PositionComponent with HasGameReference<PoopIn
     if (staticLayer != null) canvas.drawPicture(staticLayer);
 
     for (var star in _stars) {
-      final starPaint = Paint()..color = Colors.white.withAlpha((150 * (star.size / 2.5)).clamp(40, 255).toInt());
-      canvas.drawCircle(Offset(star.x, star.y), star.size, starPaint);
+      canvas.drawCircle(Offset(star.x, star.y), star.size, star.paint);
     }
   }
 }
 
 class GameStar {
-  double x, y, speed, size;
-  GameStar({required this.x, required this.y, required this.speed, required this.size});
+  double x, y, speed;
+  final double size;
+  // El brillo solo depende del tamaño: un Paint por estrella, no por frame (REN-4)
+  final Paint paint;
+  GameStar({required this.x, required this.y, required this.speed, required this.size})
+      : paint = Paint()..color = Colors.white.withAlpha((150 * (size / 2.5)).clamp(40, 255).toInt());
 }
 
 class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFlameGame>, CollisionCallbacks {
@@ -424,7 +429,7 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
       _fireLaser();
     }
 
-    if (Random().nextDouble() < 0.22) {
+    if (_rng.nextDouble() < 0.22) {
       game.spawnParticles(position.clone() + Vector2(0, 20), '🧼', 1, speed: 0.5);
     }
   }
@@ -444,34 +449,41 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     GameAudio.play('shoot.wav', volume: 0.06);
   }
 
+  // Paints fijos compartidos (REN-4: antes se creaban en cada frame)
+  static final Paint _shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(60)..style = PaintingStyle.fill;
+  static final Paint _shieldBorderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2.0;
+  static final Paint _tripleProgressPaint = Paint()
+    ..color = Colors.amberAccent
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3.0;
+  static final Paint _burstProgressPaint = Paint()
+    ..color = Colors.cyanAccent
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3.0;
+  static final Paint _imagePaint = Paint();
+  // Degradado de las llamas en una altura unidad: se escala con el lienzo a
+  // la altura de cada frame, en vez de crear un ui.Gradient por frame
+  static final Paint _flamePaint = Paint()
+    ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 1), [Colors.cyanAccent, Colors.blueAccent.withAlpha(0)]);
+
   @override
   void render(Canvas canvas) {
     final center = Offset(size.x / 2, size.y / 2);
 
     if (hasShield) {
-      final shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(60)..style = PaintingStyle.fill;
-      final borderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2.0;
-      canvas.drawCircle(center, 44, shieldPaint);
-      canvas.drawCircle(center, 44, borderPaint);
+      canvas.drawCircle(center, 44, _shieldPaint);
+      canvas.drawCircle(center, 44, _shieldBorderPaint);
     }
 
     if (tripleShotTime > 0) {
-      final progressPaint = Paint()
-        ..color = Colors.amberAccent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0;
       final rect = Rect.fromCircle(center: center, radius: 36);
       double sweepAngle = (tripleShotTime / 6.0) * 2 * pi;
-      canvas.drawArc(rect, -pi / 2, sweepAngle, false, progressPaint);
+      canvas.drawArc(rect, -pi / 2, sweepAngle, false, _tripleProgressPaint);
     }
     if (burstShotTime > 0) {
-      final progressPaint = Paint()
-        ..color = Colors.cyanAccent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0;
       final rect = Rect.fromCircle(center: center, radius: 32);
       double sweepAngle = (burstShotTime / 6.0) * 2 * pi;
-      canvas.drawArc(rect, -pi / 2, sweepAngle, false, progressPaint);
+      canvas.drawArc(rect, -pi / 2, sweepAngle, false, _burstProgressPaint);
     }
 
     canvas.save();
@@ -483,7 +495,7 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     _drawAnimatedFlames(canvas, center, 60);
 
     if (cachedShipImage != null) {
-      canvas.drawImage(cachedShipImage!, Offset(center.dx - 50, center.dy - 50), Paint());
+      canvas.drawImage(cachedShipImage!, Offset(center.dx - 50, center.dy - 50), _imagePaint);
     }
 
     canvas.restore();
@@ -492,9 +504,12 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
   void _drawAnimatedFlames(Canvas canvas, Offset center, double size) {
     final double half = size / 2;
     final double fireHeight = half * 0.55 + sin(_flameTime * 35.0) * 3.5;
-    final flamePaint = Paint()..shader = ui.Gradient.linear(Offset(0, center.dy + half * 0.9), Offset(0, center.dy + half * 0.9 + fireHeight), [Colors.cyanAccent, Colors.blueAccent.withAlpha(0)]);
-    canvas.drawRect(Rect.fromLTWH(center.dx - half * 1.18, center.dy + half * 0.9, 6, fireHeight), flamePaint);
-    canvas.drawRect(Rect.fromLTWH(center.dx + half * 0.98, center.dy + half * 0.9, 6, fireHeight), flamePaint);
+    canvas.save();
+    canvas.translate(0, center.dy + half * 0.9);
+    canvas.scale(1, fireHeight);
+    canvas.drawRect(Rect.fromLTWH(center.dx - half * 1.18, 0, 6, 1), _flamePaint);
+    canvas.drawRect(Rect.fromLTWH(center.dx + half * 0.98, 0, 6, 1), _flamePaint);
+    canvas.restore();
   }
 
   void _drawToiletVectorStatic(Canvas canvas, Offset center, double size) {
@@ -601,7 +616,7 @@ class LaserComponent extends PositionComponent with HasGameReference<PoopInvader
     position.x += vx * dt;
     position.y += currentVy * dt;
 
-    if (fromPlayer && Random().nextDouble() < 0.22) {
+    if (fromPlayer && _rng.nextDouble() < 0.22) {
       game.spawnParticles(position.clone(), '✨', 1, speed: 0.3);
     }
 
@@ -624,10 +639,12 @@ class LaserComponent extends PositionComponent with HasGameReference<PoopInvader
     }
   }
 
+  static final Paint _imagePaint = Paint(); // REN-4
+
   @override
   void render(Canvas canvas) {
     if (cachedLaserImage != null) {
-      canvas.drawImage(cachedLaserImage!, Offset(-size.x, -size.y), Paint());
+      canvas.drawImage(cachedLaserImage!, Offset(-size.x, -size.y), _imagePaint);
     } else {
       _renderLaser(canvas, Offset(size.x / 2, size.y / 2));
     }
@@ -743,7 +760,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       // Cadencia por enemigo aún más baja y con un tope más bajo
       // para evitar que se convierta en un infierno de balas.
       double shotsPerSecond = (0.03 + game.wave * 0.01).clamp(0.0, 0.15);
-      if (game.waveGraceTimer <= 0 && Random().nextDouble() < shotsPerSecond * dt) {
+      if (game.waveGraceTimer <= 0 && _rng.nextDouble() < shotsPerSecond * dt) {
          game.spawnLaser(pos: position.clone()..y += size.y / 2, vy: 200.0, fromPlayer: false);
       }
       if (position.y >= game.size.y * 0.84) {
@@ -767,12 +784,12 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       game.addFloatingText('⚡ ¡RÁPIDO ZIGZAG! ⚡', position.clone()..y += 30, Colors.cyanAccent);
     } else if (bossType == 'acid' && bossAttackTimer >= 2.0) {
       bossAttackTimer = 0;
-      game.spawnLaser(pos: position.clone()..x += (Random().nextDouble() - 0.5) * 60, vy: 180.0, fromPlayer: false, type: 'acid');
+      game.spawnLaser(pos: position.clone()..x += (_rng.nextDouble() - 0.5) * 60, vy: 180.0, fromPlayer: false, type: 'acid');
     }
 
     // El Jefe lanza un láser básico aleatoriamente (~1 vez por segundo, o 2 si está furioso)
     double baseAttackChance = healthPct < 0.4 ? 2.0 : 1.0;
-    if (Random().nextDouble() < baseAttackChance * dt) {
+    if (_rng.nextDouble() < baseAttackChance * dt) {
       game.spawnLaser(pos: position.clone()..y += 30, vy: 220.0, fromPlayer: false);
       if (healthPct < 0.4) {
         // Disparos en diagonal extra cuando está furioso
@@ -835,13 +852,36 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   }
 
   void _dropItem({bool guaranteed = false}) {
-    final rand = Random();
     double dropChance = game.activeBuffCategory == AchievementCategory.calendar ? 0.38 : 0.28;
-    if (guaranteed || type == 'boss' || rand.nextDouble() < dropChance) {
-      String pType = ['triple', 'burst', 'shield', 'life'][rand.nextInt(4)];
+    if (guaranteed || type == 'boss' || _rng.nextDouble() < dropChance) {
+      String pType = ['triple', 'burst', 'shield', 'life'][_rng.nextInt(4)];
       game.add(PowerupItem(type: pType)..position = position.clone());
     }
   }
+
+  // REN-4: Paints y valores aleatorios fuera del render
+  static final Paint _bodyPaint = Paint();
+  static final Paint _flashPaint = Paint()
+    ..colorFilter = const ColorFilter.mode(Colors.white, BlendMode.srcATop);
+  static final Paint _sparkPaint = Paint()..color = Colors.cyanAccent..strokeWidth = 2.0..style = PaintingStyle.stroke;
+  static final Paint _bubblePaint = Paint()..color = (Colors.greenAccent[400] ?? Colors.greenAccent).withAlpha(160);
+  static final Paint _barBgPaint = Paint()..color = Colors.black54;
+  static final Paint _hpPaint = Paint();
+  // Las burbujas del jefe ácido salían de un Random(42) creado en cada frame:
+  // siempre los mismos 8 valores, ahora calculados una sola vez
+  static final List<double> _bubbleRand = () {
+    final r = Random(42);
+    return List.generate(8, (_) => r.nextDouble());
+  }();
+  // Aura del jefe de fuego: el degradado solo depende del tamaño (fijo) y el
+  // Path se reutiliza entre frames
+  late final Paint _fireAuraPaint = Paint()
+    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 1.5,
+        [Colors.yellow, Colors.orangeAccent, Colors.redAccent, Colors.transparent], [0.0, 0.33, 0.66, 1.0]);
+  late final Path _fireAuraPath = Path();
+  // Chispas del jefe eléctrico: se renuevan cada 80 ms, no en cada frame
+  int _sparkBucket = -1;
+  late final List<double> _sparkAngles = List<double>.filled(4, 0);
 
   @override
   void render(Canvas canvas) {
@@ -854,22 +894,28 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       if (bossType == 'fire') {
         final double wave1 = sin(timeMs * 0.02) * 4.0;
         final double wave2 = cos(timeMs * 0.025) * 3.0;
-        final flamePaint = Paint()..shader = ui.Gradient.radial(center, half * 1.5, [Colors.yellow, Colors.orangeAccent, Colors.redAccent, Colors.transparent], [0.0, 0.33, 0.66, 1.0]);
-        final flamePath = Path()..moveTo(center.dx - half * 0.9, center.dy)..quadraticBezierTo(center.dx - half * 1.2 + wave1, center.dy - half * 1.2 + wave2, center.dx, center.dy - half * 1.8)..quadraticBezierTo(center.dx + half * 1.2 - wave2, center.dy - half * 1.2 + wave1, center.dx + half * 0.9, center.dy)..close();
-        canvas.drawPath(flamePath, flamePaint);
+        _fireAuraPath
+          ..reset()
+          ..moveTo(center.dx - half * 0.9, center.dy)
+          ..quadraticBezierTo(center.dx - half * 1.2 + wave1, center.dy - half * 1.2 + wave2, center.dx, center.dy - half * 1.8)
+          ..quadraticBezierTo(center.dx + half * 1.2 - wave2, center.dy - half * 1.2 + wave1, center.dx + half * 0.9, center.dy)
+          ..close();
+        canvas.drawPath(_fireAuraPath, _fireAuraPaint);
       } else if (bossType == 'electric') {
-        final sparkPaint = Paint()..color = Colors.cyanAccent..strokeWidth = 2.0..style = PaintingStyle.stroke;
-        final rand = Random(timeMs ~/ 80);
-        for (int i = 0; i < 4; i++) {
-          double angle = rand.nextDouble() * 2 * pi;
-          canvas.drawLine(Offset(center.dx + cos(angle) * half * 0.9, center.dy + sin(angle) * half * 0.9), Offset(center.dx + cos(angle + 0.1) * half * 1.5, center.dy + sin(angle + 0.1) * half * 1.5), sparkPaint);
+        final bucket = timeMs ~/ 80;
+        if (bucket != _sparkBucket) {
+          _sparkBucket = bucket;
+          for (int i = 0; i < _sparkAngles.length; i++) {
+            _sparkAngles[i] = _rng.nextDouble() * 2 * pi;
+          }
+        }
+        for (final angle in _sparkAngles) {
+          canvas.drawLine(Offset(center.dx + cos(angle) * half * 0.9, center.dy + sin(angle) * half * 0.9), Offset(center.dx + cos(angle + 0.1) * half * 1.5, center.dy + sin(angle + 0.1) * half * 1.5), _sparkPaint);
         }
       } else if (bossType == 'acid') {
-        final bubblePaint = Paint()..color = (Colors.greenAccent[400] ?? Colors.greenAccent).withAlpha(160);
-        final rand = Random(42);
         for (int i = 0; i < 4; i++) {
-          double offsetTime = (timeMs * 0.03 * (0.8 + rand.nextDouble()) + i * 20) % (half * 1.5);
-          canvas.drawCircle(Offset(center.dx + (rand.nextDouble() - 0.5) * half * 1.2, center.dy + half * 0.4 + offsetTime), 3, bubblePaint);
+          double offsetTime = (timeMs * 0.03 * (0.8 + _bubbleRand[2 * i]) + i * 20) % (half * 1.5);
+          canvas.drawCircle(Offset(center.dx + (_bubbleRand[2 * i + 1] - 0.5) * half * 1.2, center.dy + half * 0.4 + offsetTime), 3, _bubblePaint);
         }
       }
     }
@@ -881,25 +927,22 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     }
 
     if (img != null) {
-      final paint = Paint();
-      if (hitFlashTimer > 0) {
-        paint.colorFilter = const ColorFilter.mode(Colors.white, BlendMode.srcATop);
-      }
       // Dibuja la imagen cacheada de 2x tamaño centrada en la posición del componente
-      canvas.drawImage(img, Offset(-size.x / 2, -size.y / 2), paint);
+      canvas.drawImage(img, Offset(-size.x / 2, -size.y / 2), hitFlashTimer > 0 ? _flashPaint : _bodyPaint);
     }
 
     // 3. Barra de vida del Boss (se dibuja encima del cuerpo)
     if (type == 'boss') {
       final center = Offset(size.x / 2, size.y / 2);
       final barRect = Rect.fromCenter(center: Offset(center.dx, center.dy - 44), width: 60, height: 6);
-      canvas.drawRRect(RRect.fromRectAndRadius(barRect, const Radius.circular(3)), Paint()..color = Colors.black54);
+      canvas.drawRRect(RRect.fromRectAndRadius(barRect, const Radius.circular(3)), _barBgPaint);
       double lifePct = (hp / maxHp).clamp(0.0, 1.0);
       final lifeRect = Rect.fromLTWH(barRect.left, barRect.top, 60 * lifePct, 6);
       Color hpColor = Colors.redAccent;
       if (bossType == 'electric') hpColor = Colors.cyanAccent;
       if (bossType == 'acid') hpColor = Colors.greenAccent[400] ?? Colors.greenAccent;
-      canvas.drawRRect(RRect.fromRectAndRadius(lifeRect, const Radius.circular(3)), Paint()..color = hpColor);
+      _hpPaint.color = hpColor;
+      canvas.drawRRect(RRect.fromRectAndRadius(lifeRect, const Radius.circular(3)), _hpPaint);
     }
   }
 
@@ -1031,18 +1074,24 @@ class PowerupItem extends PositionComponent with HasGameReference<PoopInvadersFl
     }
   }
 
+  // REN-4: color y emoji fijos por tipo; el Paint con MaskFilter se crea una
+  // vez por objeto, no en cada frame
+  late final (Color, String) _look = switch (type) {
+    'burst' => (Colors.cyan, '⚡'),
+    'shield' => (Colors.blue, '🧼'),
+    'life' => (Colors.redAccent, '💖'),
+    _ => (Colors.amber, '⭐'),
+  };
+  late final Paint _glowPaint = Paint()
+    ..color = _look.$1.withAlpha(90)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6);
+
   @override
   void render(Canvas canvas) {
-    Color itemColor = Colors.amber;
-    String emoji = '⭐';
-    if (type == 'burst') { itemColor = Colors.cyan; emoji = '⚡'; }
-    else if (type == 'shield') { itemColor = Colors.blue; emoji = '🧼'; }
-    else if (type == 'life') { itemColor = Colors.redAccent; emoji = '💖'; }
-
     final center = Offset(size.x / 2, size.y / 2);
-    canvas.drawCircle(center, 14, Paint()..color = itemColor.withAlpha(90)..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6));
+    canvas.drawCircle(center, 14, _glowPaint);
 
-    EmojiSprites.draw(canvas, emoji, 16, center);
+    EmojiSprites.draw(canvas, _look.$2, 16, center);
   }
 }
 
@@ -1059,10 +1108,9 @@ class GameParticleComponent extends PositionComponent with HasGameReference<Poop
   }
 
   void reset(double speed) {
-    final rand = Random();
-    vx = (rand.nextDouble() - 0.5) * 300 * speed;
-    vy = (rand.nextDouble() - 0.5) * 300 * speed;
-    scaleMod = 0.5 + rand.nextDouble() * 0.5;
+    vx = (_rng.nextDouble() - 0.5) * 300 * speed;
+    vy = (_rng.nextDouble() - 0.5) * 300 * speed;
+    scaleMod = 0.5 + _rng.nextDouble() * 0.5;
     life = 1.0;
   }
 

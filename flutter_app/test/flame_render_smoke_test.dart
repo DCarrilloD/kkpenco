@@ -1,0 +1,43 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kkpenco/screens/juanito_mode/flame_games/flame_flappy_poop.dart';
+import 'package:kkpenco/screens/juanito_mode/flame_games/flame_poop_invaders.dart';
+
+/// REN-4 del plan de desarrollo: los render de los minijuegos reutilizan
+/// Paint, Path y valores aleatorios en vez de crearlos en cada frame. Este
+/// test pinta los componentes tocados en un lienzo, varios frames seguidos,
+/// para detectar errores de ejecución sin montar el juego ni un dispositivo.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  ui.Canvas lienzo() => ui.Canvas(ui.PictureRecorder());
+
+  test('los jefes pintan sus auras animadas frame tras frame', () {
+    for (final tipo in ['fire', 'electric', 'acid']) {
+      final jefe = InvaderEnemy(type: 'boss', maxHp: 10, bossType: tipo, visualType: 'poop')..hp = 4;
+      for (var frame = 0; frame < 6; frame++) {
+        jefe.time += 0.05; // cruza varios tramos de 80 ms de las chispas
+        jefe.hitFlashTimer = frame.isEven ? 0.05 : 0;
+        jefe.render(lienzo());
+      }
+    }
+  });
+
+  test('nave con escudo y potenciadores, power-ups y estrellas', () {
+    final nave = PlayerShip(skin: 'default', startTriple: true, startBurst: true)..hasShield = true;
+    nave.render(lienzo());
+
+    for (final tipo in ['triple', 'burst', 'shield', 'life']) {
+      PowerupItem(type: tipo).render(lienzo());
+    }
+
+    // El brillo de cada estrella se fija al crearla, según su tamaño
+    expect((GameStar(x: 0, y: 0, speed: 1, size: 2.5).paint.color.a * 255).round(), 150);
+    expect((GameStar(x: 0, y: 0, speed: 1, size: 0.5).paint.color.a * 255).round(), 40);
+  });
+
+  test('tubería de Flappy Poop con estrella', () {
+    PipePair(gapY: 100, gapHeight: 125, hasStar: true).render(lienzo());
+  });
+}
