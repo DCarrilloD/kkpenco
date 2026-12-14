@@ -1,6 +1,7 @@
 // Tests de firestore.rules contra el emulador.
 // Ejecutar desde flutter_app/:
 //   firebase emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import {
@@ -12,12 +13,16 @@ import {
   Timestamp,
   arrayRemove,
   arrayUnion,
+  collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   increment,
+  query,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 
 let env;
@@ -93,6 +98,19 @@ describe('users', () => {
   test('solo el admin borra usuarios', async () => {
     await assertFails(deleteDoc(doc(como('bea'), 'users/ana')));
     await assertSucceeds(deleteDoc(doc(como('admin'), 'users/ana')));
+  });
+
+  // REN-5: el widget calcula su puesto con un count() de los que van delante
+  test('con sesión se puede contar quién va por delante en el ranking', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users/ana'), { poopCount: 5 });
+      await updateDoc(doc(ctx.firestore(), 'users/bea'), { poopCount: 9 });
+    });
+    const delante = (db) => query(collection(db, 'users'), where('poopCount', '>', 5));
+
+    const snap = await assertSucceeds(getCountFromServer(delante(como('ana'))));
+    assert.equal(snap.data().count, 1);
+    await assertFails(getCountFromServer(delante(anonimo())));
   });
 });
 
