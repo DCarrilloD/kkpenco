@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart'; // Para leer useMockData
 import '../models/event.dart';
 import '../models/chat_message.dart';
-import '../models/achievement.dart';
 import '../models/achievement_stats.dart';
 import '../models/monthly_stat.dart';
 import '../repositories/economy_repository.dart';
@@ -1416,22 +1415,6 @@ class DatabaseService {
   // sus repositorios.
   Future<void> unlockAchievement(String userId, String achievementId, String? username) =>
       _economy.unlockAchievement(userId, achievementId);
-
-  Future<void> shareAchievementToChat(String userId, String username, String achievementId) async {
-    try {
-      final ach = Achievement.list.firstWhere((a) => a.id == achievementId);
-      await sendChatMessage(ChatMessage(
-        id: '',
-        userId: 'system',
-        displayName: 'Sistema 🏆',
-        content: '¡$username ha desbloqueado el logro: *"${ach.title}"*! 🌟\n"${ach.description}"',
-        timestamp: DateTime.now(),
-        type: 'system',
-      ));
-    } catch (e) {
-      debugPrint('Error al compartir logro en el chat: $e');
-    }
-  }
 
   // --- DUELOS 1v1 y NUDGES ---
 
