@@ -75,8 +75,11 @@ class PushNotificationService {
 
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundSub;
+  // Token de este dispositivo ya guardado: al renovarse se sustituye en la
+  // lista del usuario y al cerrar sesión se quita solo este.
+  String? _currentToken;
 
-  /// Guarda el token FCM del dispositivo en el doc del usuario y se suscribe a
+  /// Añade el token FCM del dispositivo a la lista del usuario y se suscribe a
   /// sus renovaciones. Necesario para que las Cloud Functions sepan a dónde
   /// enviar los avisos. No hace nada en modo simulación.
   Future<void> registerDeviceForUser(String uid) async {
@@ -85,20 +88,25 @@ class PushNotificationService {
       final token = await _firebaseMessaging.getToken();
       if (token != null) {
         await DatabaseService().saveFcmToken(uid, token);
+        _currentToken = token;
       }
       // Cancelar la suscripción anterior: sin esto, tras un cambio de cuenta
       // una renovación de token se escribiría en el doc de AMBOS usuarios.
       await _tokenRefreshSub?.cancel();
       _tokenRefreshSub = _firebaseMessaging.onTokenRefresh.listen((newToken) {
-        DatabaseService().saveFcmToken(uid, newToken);
+        final previous = _currentToken;
+        _currentToken = newToken;
+        DatabaseService()
+            .saveFcmToken(uid, newToken, replaces: previous)
+            .catchError((Object e) => debugPrint('Error al renovar el token FCM: $e'));
       });
     } catch (e) {
       debugPrint('Error al registrar el token FCM: $e');
     }
   }
 
-  /// Al cerrar sesión (o borrar la cuenta): borra el token del doc del usuario
-  /// e invalida el token del dispositivo, para que el móvil deje de recibir
+  /// Al cerrar sesión (o borrar la cuenta): quita el token de este dispositivo
+  /// de la lista del usuario y lo invalida, para que el móvil deje de recibir
   /// los avisos (incluido contenido del chat) de la cuenta antigua.
   Future<void> unregisterDeviceForUser(String uid) async {
     if (useMockData) return;
@@ -110,7 +118,11 @@ class PushNotificationService {
       await _foregroundSub?.cancel();
       _foregroundSub = null;
       _initialized = false;
-      await DatabaseService().clearFcmToken(uid);
+      final token = _currentToken ?? await _firebaseMessaging.getToken();
+      _currentToken = null;
+      if (token != null) {
+        await DatabaseService().clearFcmToken(uid, token);
+      }
       await _firebaseMessaging.deleteToken();
     } catch (e) {
       debugPrint('Error al des-registrar el token FCM: $e');

@@ -164,6 +164,19 @@ describe('users: economía del dueño', () => {
   });
 });
 
+// SEG-4: email y tokens FCM, solo para el dueño
+describe('users/{uid}/private', () => {
+  test('el dueño lee y escribe su doc privado; nadie más', async () => {
+    await assertSucceeds(setDoc(doc(como('ana'), 'users/ana/private/data'), {
+      email: 'ana@x.com', fcmTokens: arrayUnion('t1'),
+    }, { merge: true }));
+    await assertSucceeds(getDoc(doc(como('ana'), 'users/ana/private/data')));
+    await assertFails(getDoc(doc(como('bea'), 'users/ana/private/data')));
+    await assertFails(setDoc(doc(como('bea'), 'users/ana/private/data'), { email: 'x' }));
+    await assertFails(getDoc(doc(anonimo(), 'users/ana/private/data')));
+  });
+});
+
 // SEG-2: lo único que un usuario puede escribir en el doc de otro
 describe('users: recompensas del rival', () => {
   const anaVistaPorBea = () => doc(como('bea'), 'users/ana');

@@ -273,8 +273,8 @@ class DatabaseService {
         difficulty: event.difficulty,
         estimatedWeight: event.estimatedWeight,
         notes: event.notes,
-        latitude: event.latitude,
-        longitude: event.longitude,
+        latitude: KKEvent.roundCoordinate(event.latitude),
+        longitude: KKEvent.roundCoordinate(event.longitude),
       );
       _mockEvents.insert(0, newMockEvent);
       _eventsStreamController.add(List.from(_mockEvents));
@@ -335,8 +335,9 @@ class DatabaseService {
       difficulty: event.difficulty,
       estimatedWeight: event.estimatedWeight,
       notes: event.notes,
-      latitude: event.latitude,
-      longitude: event.longitude,
+      // SEG-4: se guarda a ~1 km, y los logros se calculan con lo guardado
+      latitude: KKEvent.roundCoordinate(event.latitude),
+      longitude: KKEvent.roundCoordinate(event.longitude),
     );
     final userRef = _db.collection('users').doc(event.userId);
 
@@ -370,7 +371,7 @@ class DatabaseService {
     // logros contra ellos. Cero lecturas extra; una sola escritura en el batch.
     final newStats = AchievementStats.fromMap(
       userData?['achStats'] as Map<String, dynamic>?,
-    ).fold(event);
+    ).fold(persistedEvent);
     final existingAchievements =
         List<String>.from(userData?['achievements'] ?? const []);
     final unlockedAchievements = evaluateUnlockedAchievements(
@@ -1346,24 +1347,39 @@ class DatabaseService {
     'chat': false,
   };
 
-  // Guarda el token FCM del dispositivo en el doc del usuario.
-  Future<void> saveFcmToken(String userId, String token) async {
+  // Datos que solo lee el dueño (SEG-4): email y tokens FCM. El doc de
+  // `users` lo lee todo el grupo; las Cloud Functions leen este con el Admin
+  // SDK.
+  DocumentReference<Map<String, dynamic>> privateDataRef(String userId) =>
+      _db.collection('users').doc(userId).collection('private').doc('data');
+
+  // Añade el token FCM del dispositivo a la lista del usuario: con un token
+  // por cuenta (BUG-12) las push solo llegaban al último móvil registrado.
+  // [replaces] es el token anterior de este mismo dispositivo (renovación).
+  Future<void> saveFcmToken(String userId, String token, {String? replaces}) async {
     if (useMockData) return;
-    await _db.collection('users').doc(userId).set({
-      'fcmToken': token,
+    final ref = privateDataRef(userId);
+    if (replaces != null && replaces != token) {
+      await ref.set({
+        'fcmTokens': FieldValue.arrayRemove([replaces]),
+      }, SetOptions(merge: true));
+    }
+    await ref.set({
+      'fcmTokens': FieldValue.arrayUnion([token]),
     }, SetOptions(merge: true));
   }
 
-  // Borra el token FCM del doc del usuario (al cerrar sesión): sin esto el
-  // dispositivo seguiría recibiendo los avisos de la cuenta antigua.
-  Future<void> clearFcmToken(String userId) async {
+  // Quita el token de este dispositivo (al cerrar sesión): sin esto el móvil
+  // seguiría recibiendo los avisos de la cuenta antigua.
+  Future<void> clearFcmToken(String userId, String token) async {
     if (useMockData) return;
     try {
-      await _db.collection('users').doc(userId).update({
-        'fcmToken': FieldValue.delete(),
+      // update y no set: tras borrar la cuenta no debe recrear el doc
+      await privateDataRef(userId).update({
+        'fcmTokens': FieldValue.arrayRemove([token]),
       });
     } catch (e) {
-      // El doc puede no existir (cuenta recién borrada): nada que limpiar.
+      // Cuenta recién borrada (el doc ya no existe): nada que limpiar.
       debugPrint('Error al borrar el token FCM: $e');
     }
   }
@@ -2460,5 +2476,27 @@ class DatabaseService {
     }
 
     await _db.collection('authorized_emails').doc(cleanEmail).delete();
+  }
+
+  /// Migración de la Fase 4 (solo admin): pasa el email y el token FCM de
+  /// todos a su doc privado y redondea a ~1 km las coordenadas antiguas.
+  /// Devuelve cuántos usuarios, eventos y mensajes cambió, y los fallos.
+  Future<Map<String, int>> migratePrivacy() async {
+    if (useMockData) {
+      // En el mock ya se guardan redondeadas y no hay doc público con email
+      return {'users': 0, 'events': 0, 'chat': 0, 'failed': 0};
+    }
+    try {
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('migratePrivacy')
+          .call<Object?>();
+      final data = (result.data as Map?) ?? const {};
+      return {
+        for (final key in ['users', 'events', 'chat', 'failed'])
+          key: (data[key] as num?)?.toInt() ?? 0,
+      };
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'No se pudo completar la migración.');
+    }
   }
 }

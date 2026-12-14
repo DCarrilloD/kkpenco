@@ -104,6 +104,35 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
   }
 
+  bool _isMigrating = false;
+
+  // Fase 4 (SEG-4): se lanza una vez tras desplegar. Temporal: se retira
+  // cuando todos usen un APK de la Fase 4.
+  Future<void> _migratePrivacy() async {
+    setState(() => _isMigrating = true);
+    try {
+      final r = await _dbService.migratePrivacy();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Migración hecha: ${r['users']} perfiles, '
+                '${r['events']} KK y ${r['chat']} mensajes'
+                '${r['failed']! > 0 ? ' (${r['failed']} fallos, repítela)' : ''}.'),
+            backgroundColor: r['failed']! > 0 ? Colors.orange[800] : Colors.green[800],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensajeDeError(e)), backgroundColor: Colors.redAccent),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isMigrating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -150,6 +179,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               _AuthorizedEmailsList(
                 emailsStream: _emailsStream,
                 onRevoke: _revokeEmail,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _isMigrating ? null : _migratePrivacy,
+                icon: _isMigrating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.privacy_tip_outlined),
+                label: const Text('Migrar datos privados (una vez)'),
               ),
             ],
           ),

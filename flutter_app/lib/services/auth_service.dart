@@ -18,6 +18,11 @@ class AuthService {
   FirebaseAuth get _auth => FirebaseAuth.instance;
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
+  // Email y tokens FCM, que solo lee el dueño (mismo doc que
+  // DatabaseService.privateDataRef)
+  DocumentReference<Map<String, dynamic>> _privateRef(String uid) =>
+      _db.collection('users').doc(uid).collection('private').doc('data');
+
   // Controlador de stream para el estado mock de autenticación
   static final _mockUserStreamController = StreamController<AppUser?>.broadcast();
   static AppUser? _mockCurrentUser;
@@ -97,12 +102,16 @@ class AuthService {
 
       await userCredential.user?.updateDisplayName(username);
 
-      await _db.collection('users').doc(userCredential.user!.uid).set({
-        'username': username,
-        'email': cleanEmail,
-        'role': 'user',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final uid = userCredential.user!.uid;
+      final batch = _db.batch()
+        ..set(_db.collection('users').doc(uid), {
+          'username': username,
+          'role': 'user',
+          'createdAt': FieldValue.serverTimestamp(),
+        })
+        // SEG-4: el email va aparte; el doc de `users` lo lee todo el grupo
+        ..set(_privateRef(uid), {'email': cleanEmail});
+      await batch.commit();
 
       return userCredential;
     } on FirebaseAuthException catch (e) {
@@ -259,13 +268,18 @@ class AuthService {
           .characters
           .take(maxUsernameLength)
           .toString();
-      await docRef.set({
-        'username': username,
-        'email': user.email?.trim().toLowerCase(),
-        'role': 'user',
-        if (user.photoURL != null) 'photoURL': user.photoURL,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final email = user.email?.trim().toLowerCase();
+      final batch = _db.batch()
+        ..set(docRef, {
+          'username': username,
+          'role': 'user',
+          if (user.photoURL != null) 'photoURL': user.photoURL,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      if (email != null) {
+        batch.set(_privateRef(user.uid), {'email': email}, SetOptions(merge: true));
+      }
+      await batch.commit();
     } catch (e) {
       // La sesión ya está iniciada; si esta escritura falla (p. ej. red), no
       // se aborta el login. El email se reconcilia al arrancar de todos modos.
@@ -386,21 +400,42 @@ class AuthService {
     }
   }
 
-  /// Reconcilia la copia del email en Firestore con el de Auth (fuente de
-  /// verdad). Se llama al arrancar con sesión: cubre el caso de un cambio de
-  /// email confirmado por enlace después de que la app se cerrara.
+  /// Reconcilia la copia privada del email con el de Auth (fuente de verdad)
+  /// y saca del doc público el email y el token FCM antiguos, que lee todo el
+  /// grupo (SEG-4). Se llama al arrancar con sesión: cubre también un cambio
+  /// de email confirmado por enlace después de que la app se cerrara.
   Future<void> syncEmailWithFirestore() async {
     if (useMockData) return;
     try {
       final user = _auth.currentUser;
-      final authEmail = user?.email?.trim().toLowerCase();
-      if (user == null || authEmail == null) return;
+      if (user == null) return;
+      final authEmail = user.email?.trim().toLowerCase();
 
       final docRef = _db.collection('users').doc(user.uid);
-      final doc = await docRef.get();
-      if (doc.exists && doc.data()?['email'] != authEmail) {
-        await docRef.update({'email': authEmail});
+      final privateRef = _privateRef(user.uid);
+      final public = (await docRef.get()).data();
+      final private = (await privateRef.get()).data();
+      final legacyToken = public?['fcmToken'] as String?;
+
+      final privateUpdate = <String, dynamic>{
+        if (authEmail != null && private?['email'] != authEmail) 'email': authEmail,
+        if (legacyToken != null) 'fcmTokens': FieldValue.arrayUnion([legacyToken]),
+      };
+      final hasLegacy = public != null &&
+          (public.containsKey('email') || public.containsKey('fcmToken'));
+      if (privateUpdate.isEmpty && !hasLegacy) return;
+
+      final batch = _db.batch();
+      if (privateUpdate.isNotEmpty) {
+        batch.set(privateRef, privateUpdate, SetOptions(merge: true));
       }
+      if (hasLegacy) {
+        batch.update(docRef, {
+          'email': FieldValue.delete(),
+          'fcmToken': FieldValue.delete(),
+        });
+      }
+      await batch.commit();
     } catch (e) {
       // Reconciliación en segundo plano: sin conexión se reintentará en el
       // próximo arranque.

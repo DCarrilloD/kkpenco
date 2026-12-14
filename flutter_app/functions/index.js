@@ -31,6 +31,48 @@ function prefEnabled(userData, key) {
   return typeof val === "boolean" ? val : DEFAULT_PREFS[key];
 }
 
+// SEG-4 / BUG-12: el email y los tokens FCM viven en users/{uid}/private/data
+// (solo los lee su dueño), con una lista de tokens, uno por dispositivo.
+// Mientras dure la migración también vale el `fcmToken` antiguo del doc
+// público (lo siguen escribiendo los APK anteriores a la Fase 4).
+function privateRef(uid) {
+  return db.collection("users").doc(uid).collection("private").doc("data");
+}
+
+function tokensOf(userData, privateData) {
+  const tokens = new Set();
+  const legacy = userData && userData.fcmToken;
+  if (typeof legacy === "string" && legacy) tokens.add(legacy);
+  const list = privateData && privateData.fcmTokens;
+  if (Array.isArray(list)) {
+    for (const t of list) if (typeof t === "string" && t) tokens.add(t);
+  }
+  return [...tokens];
+}
+
+// Quita un token caducado de los dos sitios. Un doc que no existe no es un
+// error: no queda nada que limpiar.
+async function removeToken(uid, token) {
+  const userRef = db.collection("users").doc(uid);
+  await Promise.all([
+    privateRef(uid)
+      .update({ fcmTokens: FieldValue.arrayRemove(token) })
+      .catch(() => null),
+    userRef
+      .get()
+      .then((s) => (s.get("fcmToken") === token
+        ? userRef.update({ fcmToken: FieldValue.delete() })
+        : null))
+      .catch(() => null),
+  ]);
+}
+
+// Coordenada a 2 decimales (~1 km), con la mitad lejos del cero, igual que
+// KKEvent.roundCoordinate en la app (SEG-4)
+function round2(v) {
+  return (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
+}
+
 /**
  * Envía una notificación a un conjunto de usuarios (por uid), respetando su
  * preferencia `prefKey` y su token FCM. Excluye a los uids indicados y limpia
@@ -51,16 +93,18 @@ async function notifyUsers({
   if (uids.length === 0) return;
 
   const refs = uids.map((uid) => db.collection("users").doc(uid));
-  const snaps = await db.getAll(...refs);
+  const snaps = await db.getAll(...refs, ...uids.map(privateRef));
+  const privates = snaps.slice(uids.length);
 
   const targets = []; // { uid, token }
-  for (const snap of snaps) {
-    if (!snap.exists) continue;
+  snaps.slice(0, uids.length).forEach((snap, i) => {
+    if (!snap.exists) return;
     const u = snap.data();
-    if (!u.fcmToken) continue;
-    if (!prefEnabled(u, prefKey)) continue;
-    targets.push({ uid: snap.id, token: u.fcmToken });
-  }
+    if (!prefEnabled(u, prefKey)) return;
+    for (const token of tokensOf(u, privates[i].data())) {
+      targets.push({ uid: snap.id, token });
+    }
+  });
   if (targets.length === 0) return;
 
   const stringData = {};
@@ -82,12 +126,7 @@ async function notifyUsers({
       code === "messaging/registration-token-not-registered" ||
       code === "messaging/invalid-registration-token"
     ) {
-      cleanups.push(
-        db
-          .collection("users")
-          .doc(targets[i].uid)
-          .update({ fcmToken: admin.firestore.FieldValue.delete() })
-      );
+      cleanups.push(removeToken(targets[i].uid, targets[i].token));
     } else {
       logger.warn("Fallo al enviar push", { uid: targets[i].uid, code });
     }
@@ -200,10 +239,11 @@ exports.deleteMyAccount = onCall(async (request) => {
     // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
     // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
     // los que participa, su indicador de «escribiendo» y su doc de usuario.
-    const [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap] =
+    const [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap] =
       await Promise.all([
         db.collection("events").where("userId", "==", uid).get(),
         db.collection("users").doc(uid).collection("monthly_stats").get(),
+        db.collection("users").doc(uid).collection("private").get(),
         db.collection("chat").where("userId", "==", uid).get(),
         db.collection("chat").where("senderUid", "==", uid).get(),
         db.collection("duels").where("participants", "array-contains", uid).get(),
@@ -218,7 +258,7 @@ exports.deleteMyAccount = onCall(async (request) => {
         refs.push(ref);
       }
     };
-    [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
+    [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
       s.docs.forEach((d) => add(d.ref))
     );
     add(db.collection("typing").doc(uid));
@@ -335,8 +375,8 @@ function sanitizeBackupEvent(raw, uid, fallbackName) {
   const lat = finiteNumber(raw.latitude);
   const lng = finiteNumber(raw.longitude);
   if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-    doc.latitude = lat;
-    doc.longitude = lng;
+    doc.latitude = round2(lat);
+    doc.longitude = round2(lng);
   }
   return doc;
 }
@@ -521,3 +561,94 @@ exports.closeExpiredDuels = onSchedule("every day 04:00", async () => {
 
   logger.info("Duelos caducados", { closed, deletedPending });
 });
+
+// 8) Migración de la Fase 4 (SEG-4). La lanza el admin una vez desde su panel,
+// después de desplegar: saca el email y el token FCM del doc público de cada
+// usuario (los pasa a private/data) y redondea a ~1 km las coordenadas de los
+// eventos y de las KK compartidas en el chat. Idempotente: repetirla no
+// cambia nada. Se puede retirar cuando todos usen un APK de la Fase 4.
+function roundedCoords(data, prefix) {
+  const update = {};
+  for (const key of ["latitude", "longitude"]) {
+    const v = data[key];
+    if (typeof v === "number" && Number.isFinite(v) && round2(v) !== v) {
+      update[prefix + key] = round2(v);
+    }
+  }
+  return Object.keys(update).length > 0 ? update : null;
+}
+
+exports.migratePrivacy = onCall(
+  { timeoutSeconds: 540, memory: "512MiB" },
+  async (request) => {
+    const uid = request.auth && request.auth.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Debes iniciar sesión.");
+    }
+    const me = await db.collection("users").doc(uid).get();
+    if (me.get("role") !== "admin") {
+      throw new HttpsError(
+        "permission-denied",
+        "Solo el administrador puede lanzar la migración."
+      );
+    }
+
+    const [usersSnap, eventsSnap, chatSnap] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("events").get(),
+      db.collection("chat").where("type", "==", "share_poop").get(),
+    ]);
+    const legacyUsers = usersSnap.docs.filter(
+      (d) => d.get("email") !== undefined || d.get("fcmToken") !== undefined
+    );
+    const privates = legacyUsers.length > 0
+      ? await db.getAll(...legacyUsers.map((d) => privateRef(d.id)))
+      : [];
+
+    const writer = db.bulkWriter();
+    const ops = [];
+    const counts = { users: 0, events: 0, chat: 0 };
+
+    legacyUsers.forEach((d, i) => {
+      const email = d.get("email");
+      const token = d.get("fcmToken");
+      const priv = {};
+      // Si la app ya guardó el email en privado, ese es el bueno
+      if (typeof email === "string" && email && !privates[i].get("email")) {
+        priv.email = email;
+      }
+      if (typeof token === "string" && token) {
+        priv.fcmTokens = FieldValue.arrayUnion(token);
+      }
+      if (Object.keys(priv).length > 0) {
+        ops.push(writer.set(privateRef(d.id), priv, { merge: true }));
+      }
+      ops.push(writer.update(d.ref, {
+        email: FieldValue.delete(),
+        fcmToken: FieldValue.delete(),
+      }));
+      counts.users++;
+    });
+
+    for (const d of eventsSnap.docs) {
+      const update = roundedCoords(d.data(), "");
+      if (update) {
+        ops.push(writer.update(d.ref, update));
+        counts.events++;
+      }
+    }
+    for (const d of chatSnap.docs) {
+      const update = roundedCoords(d.get("metadata") || {}, "metadata.");
+      if (update) {
+        ops.push(writer.update(d.ref, update));
+        counts.chat++;
+      }
+    }
+
+    await writer.close();
+    const results = await Promise.allSettled(ops);
+    const failed = results.filter((r) => r.status === "rejected").length;
+    logger.info("Migración de privacidad", { ...counts, failed });
+    return { ...counts, failed };
+  }
+);

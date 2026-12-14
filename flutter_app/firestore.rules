@@ -94,6 +94,12 @@ service cloud.firestore {
 
       allow delete: if request.auth != null && isAdmin();
 
+      // SEG-4: email y tokens FCM (doc 'data'). Solo el dueño; las Cloud
+      // Functions los leen con el Admin SDK.
+      match /private/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
       // Reglas para subcolecciones de usuarios como monthly_stats
       // (el admin también escribe al borrar eventos ajenos)
       match /monthly_stats/{statId} {

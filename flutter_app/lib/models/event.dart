@@ -86,6 +86,12 @@ class KKEvent {
     this.longitude,
   });
 
+  /// Coordenada redondeada a 2 decimales (~1 km): los eventos los lee todo el
+  /// grupo y la ubicación exacta delataba casas y trabajos (SEG-4, D4a).
+  /// Mismo redondeo que `round2` en functions/index.js.
+  static double? roundCoordinate(double? value) =>
+      value == null ? null : (value * 100).round() / 100;
+
   // Fórmula matemática para estimar el peso en gramos
   static double calculateWeight({
     required Consistency consistency,

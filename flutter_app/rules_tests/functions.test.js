@@ -59,7 +59,7 @@ describe('restoreBackup (BUG-2)', () => {
       events: [
         { timestamp: haceHoras(1), difficulty: 9, estimatedWeight: 99999, latitude: 200, longitude: 10 },
         { timestamp: 'ayer' },
-        { timestamp: haceHoras(2), notes: 'x'.repeat(600), duration: 120.6 },
+        { timestamp: haceHoras(2), notes: 'x'.repeat(600), duration: 120.6, latitude: 40.41678, longitude: -3.70379 },
         { timestamp: Date.now() + 3600 * 1000 }, // futuro: se descarta
       ],
     });
@@ -83,6 +83,8 @@ describe('restoreBackup (BUG-2)', () => {
     const segundo = mios.find((e) => e.notes);
     assert.equal(segundo.notes.length, 500);
     assert.equal(segundo.duration, 121);
+    assert.equal(segundo.latitude, 40.42, 'las coordenadas se guardan a ~1 km');
+    assert.equal(segundo.longitude, -3.7);
 
     assert.ok((await db.doc('events/ajeno').get()).exists, 'no toca eventos de otros');
 
@@ -123,14 +125,57 @@ describe('deleteMyAccount (BUG-11)', () => {
       db.doc('chat/ajeno').set({ userId: 'otra', content: 'adiós' }),
       db.doc('duels/d1').set({ participants: [uid, 'otra'], status: 'active' }),
       db.doc(`typing/${uid}`).set({ name: 'Carla' }),
+      db.doc(`users/${uid}/private/data`).set({ email: 'carla@x.com', fcmTokens: ['t1'] }),
     ]);
 
     await llamar('deleteMyAccount');
 
-    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', `typing/${uid}`, `users/${uid}`]) {
+    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', `typing/${uid}`, `users/${uid}`, `users/${uid}/private/data`]) {
       assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
     }
     assert.ok((await db.doc('chat/ajeno').get()).exists);
+  });
+});
+
+describe('migratePrivacy (SEG-4)', () => {
+  test('solo el admin puede lanzarla', async () => {
+    await nuevaUsuaria('Eva');
+    await assert.rejects(llamar('migratePrivacy'), { code: 'functions/permission-denied' });
+  });
+
+  test('saca email y token del perfil público y redondea las coordenadas', async () => {
+    const admin = await nuevaUsuaria('Admin');
+    await db.doc(`users/${admin}`).update({ role: 'admin' });
+    await Promise.all([
+      db.doc('users/fran').set({ username: 'Fran', email: 'fran@x.com', fcmToken: 'viejo' }),
+      // Ya migrada por la app: su email privado manda
+      db.doc('users/gala').set({ username: 'Gala', email: 'antiguo@x.com' }),
+      db.doc('users/gala/private/data').set({ email: 'nuevo@x.com', fcmTokens: ['t1'] }),
+      db.doc('events/exacto').set({ userId: 'fran', latitude: 40.416775, longitude: -3.70379 }),
+      db.doc('events/redondo').set({ userId: 'fran', latitude: 40.42, longitude: -3.7 }),
+      db.doc('chat/kk').set({ type: 'share_poop', metadata: { latitude: 41.38879, longitude: 2.15899, weight: 200 } }),
+    ]);
+
+    const { data } = await llamar('migratePrivacy');
+    assert.deepEqual(data, { users: 2, events: 1, chat: 1, failed: 0 });
+
+    const fran = (await db.doc('users/fran').get()).data();
+    assert.equal(fran.email, undefined);
+    assert.equal(fran.fcmToken, undefined);
+    assert.equal(fran.username, 'Fran');
+    assert.deepEqual((await db.doc('users/fran/private/data').get()).data(),
+      { email: 'fran@x.com', fcmTokens: ['viejo'] });
+    assert.equal((await db.doc('users/gala/private/data').get()).get('email'), 'nuevo@x.com');
+
+    const exacto = (await db.doc('events/exacto').get()).data();
+    assert.equal(exacto.latitude, 40.42);
+    assert.equal(exacto.longitude, -3.7);
+    const kk = (await db.doc('chat/kk').get()).get('metadata');
+    assert.deepEqual(kk, { latitude: 41.39, longitude: 2.16, weight: 200 });
+
+    // Idempotente
+    const otra = await llamar('migratePrivacy');
+    assert.deepEqual(otra.data, { users: 0, events: 0, chat: 0, failed: 0 });
   });
 });
 
