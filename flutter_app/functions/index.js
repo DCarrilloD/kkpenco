@@ -148,6 +148,9 @@ async function allOtherUserUids(excludeUid) {
 exports.onEventCreated = onDocumentCreated("events/{eventId}", async (event) => {
   const data = event.data && event.data.data();
   if (!data) return;
+  // SEG-4: los APK anteriores a la Fase 4 aún mandan el GPS exacto
+  const rounded = roundedCoords(data, "");
+  if (rounded) await event.data.ref.update(rounded);
   // Registros antiguos (restaurar una copia, sincronización muy tardía): no
   // son una KK «de ahora» y una copia de 500 KK mandaría 500 avisos.
   // Las fechas futuras tampoco (simétrico).
@@ -310,6 +313,12 @@ exports.deleteMyAccount = onCall(async (request) => {
 exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
   const m = event.data && event.data.data();
   if (!m) return;
+  // SEG-4: una KK compartida desde un APK anterior a la Fase 4 lleva el GPS
+  // exacto en metadata
+  if (m.type === "share_poop") {
+    const rounded = roundedCoords(m.metadata || {}, "metadata.");
+    if (rounded) await event.data.ref.update(rounded);
+  }
   // No avisar de los mensajes del sistema (logros, duelos, nudges)
   if (m.userId === "system" || m.type === "system") return;
   const authorUid = m.userId;
@@ -609,11 +618,12 @@ exports.migratePrivacy = onCall(
       ? await db.getAll(...legacyUsers.map((d) => privateRef(d.id)))
       : [];
 
-    const writer = db.bulkWriter();
-    const ops = [];
     const counts = { users: 0, events: 0, chat: 0 };
+    let failed = 0;
 
-    legacyUsers.forEach((d, i) => {
+    // Por usuario, la copia en private y el borrado del doc público van en el
+    // mismo batch: si falla, el email y el token siguen donde estaban.
+    for (const [i, d] of legacyUsers.entries()) {
       const email = d.get("email");
       const token = d.get("fcmToken");
       const priv = {};
@@ -624,34 +634,45 @@ exports.migratePrivacy = onCall(
       if (typeof token === "string" && token) {
         priv.fcmTokens = FieldValue.arrayUnion(token);
       }
+      const batch = db.batch();
       if (Object.keys(priv).length > 0) {
-        ops.push(writer.set(privateRef(d.id), priv, { merge: true }));
+        batch.set(privateRef(d.id), priv, { merge: true });
       }
-      ops.push(writer.update(d.ref, {
+      batch.update(d.ref, {
         email: FieldValue.delete(),
         fcmToken: FieldValue.delete(),
-      }));
-      counts.users++;
-    });
+      });
+      try {
+        await batch.commit();
+        counts.users++;
+      } catch (e) {
+        failed++;
+        logger.warn("No se pudo migrar el perfil", { uid: d.id, error: e.message });
+      }
+    }
 
+    // El manejador de cada escritura se engancha al crearla: un fallo durante
+    // close() no debe quedar como rechazo sin capturar (tumbaría la función).
+    const writer = db.bulkWriter();
+    const ops = [];
+    const track = (p) => ops.push(p.then(() => 0, () => 1));
     for (const d of eventsSnap.docs) {
       const update = roundedCoords(d.data(), "");
       if (update) {
-        ops.push(writer.update(d.ref, update));
+        track(writer.update(d.ref, update));
         counts.events++;
       }
     }
     for (const d of chatSnap.docs) {
       const update = roundedCoords(d.get("metadata") || {}, "metadata.");
       if (update) {
-        ops.push(writer.update(d.ref, update));
+        track(writer.update(d.ref, update));
         counts.chat++;
       }
     }
-
     await writer.close();
-    const results = await Promise.allSettled(ops);
-    const failed = results.filter((r) => r.status === "rejected").length;
+    failed += (await Promise.all(ops)).reduce((a, b) => a + b, 0);
+
     logger.info("Migración de privacidad", { ...counts, failed });
     return { ...counts, failed };
   }

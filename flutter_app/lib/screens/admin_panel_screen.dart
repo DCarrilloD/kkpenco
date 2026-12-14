@@ -65,7 +65,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF161616),
         title: const Text('Revocar Autorización', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: Text('¿Estás seguro de que deseas revocar el acceso a $email? El usuario no podrá acceder o registrarse.', style: const TextStyle(color: Colors.grey)),
+        content: Text('¿Estás seguro de que deseas revocar el acceso a $email? No podrá registrarse; si ya tiene cuenta, la conserva.', style: const TextStyle(color: Colors.grey)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),

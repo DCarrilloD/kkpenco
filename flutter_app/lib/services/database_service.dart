@@ -2191,8 +2191,9 @@ class DatabaseService {
           difficulty: ev.difficulty,
           estimatedWeight: ev.estimatedWeight,
           notes: ev.notes,
-          latitude: ev.latitude,
-          longitude: ev.longitude,
+          // Como restoreBackup en el servidor: a ~1 km (SEG-4)
+          latitude: KKEvent.roundCoordinate(ev.latitude),
+          longitude: KKEvent.roundCoordinate(ev.longitude),
         );
         _mockEvents.add(securedEvent);
       }

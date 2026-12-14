@@ -178,7 +178,10 @@ describe('migratePrivacy (SEG-4)', () => {
     ]);
 
     const { data } = await llamar('migratePrivacy');
-    assert.deepEqual(data, { users: 2, events: 1, chat: 1, failed: 0 });
+    // Las coordenadas puede haberlas redondeado ya onEventCreated/onChatCreated
+    // al crear los docs: se comprueba el resultado, no quién lo hizo.
+    assert.equal(data.users, 2);
+    assert.equal(data.failed, 0);
 
     const fran = (await db.doc('users/fran').get()).data();
     assert.equal(fran.email, undefined);
@@ -197,6 +200,31 @@ describe('migratePrivacy (SEG-4)', () => {
     // Idempotente
     const otra = await llamar('migratePrivacy');
     assert.deepEqual(otra.data, { users: 0, events: 0, chat: 0, failed: 0 });
+  });
+});
+
+describe('redondeo del GPS al crear (SEG-4, APK antiguos)', () => {
+  async function esperar(comprobar) {
+    const fin = Date.now() + 10000;
+    while (Date.now() < fin) {
+      if (await comprobar()) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.fail('el trigger no redondeó a tiempo');
+  }
+
+  test('una KK y una KK compartida con el GPS exacto se guardan a ~1 km', async () => {
+    await db.doc('events/apkViejo').set({
+      userId: 'x', timestamp: Timestamp.now(), latitude: 40.416775, longitude: -3.70379,
+    });
+    await db.doc('chat/apkViejo').set({
+      userId: 'x', type: 'share_poop', content: 'kk', timestamp: Timestamp.now(),
+      metadata: { latitude: 41.38879, longitude: 2.15899 },
+    });
+    await esperar(async () => (await db.doc('events/apkViejo').get()).get('latitude') === 40.42);
+    await esperar(async () => (await db.doc('chat/apkViejo').get()).get('metadata.latitude') === 41.39);
+    assert.equal((await db.doc('events/apkViejo').get()).get('longitude'), -3.7);
+    assert.equal((await db.doc('chat/apkViejo').get()).get('metadata.longitude'), 2.16);
   });
 });
 
