@@ -13,6 +13,10 @@ const {
 } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const {
+  beforeUserCreated,
+  HttpsError: AuthHttpsError,
+} = require("firebase-functions/v2/identity");
 const { logger } = require("firebase-functions");
 const admin = require("firebase-admin");
 
@@ -29,6 +33,48 @@ function prefEnabled(userData, key) {
   const prefs = (userData && userData.notifPrefs) || {};
   const val = prefs[key];
   return typeof val === "boolean" ? val : DEFAULT_PREFS[key];
+}
+
+// SEG-4 / BUG-12: el email y los tokens FCM viven en users/{uid}/private/data
+// (solo los lee su dueño), con una lista de tokens, uno por dispositivo.
+// Mientras dure la migración también vale el `fcmToken` antiguo del doc
+// público (lo siguen escribiendo los APK anteriores a la Fase 4).
+function privateRef(uid) {
+  return db.collection("users").doc(uid).collection("private").doc("data");
+}
+
+function tokensOf(userData, privateData) {
+  const tokens = new Set();
+  const legacy = userData && userData.fcmToken;
+  if (typeof legacy === "string" && legacy) tokens.add(legacy);
+  const list = privateData && privateData.fcmTokens;
+  if (Array.isArray(list)) {
+    for (const t of list) if (typeof t === "string" && t) tokens.add(t);
+  }
+  return [...tokens];
+}
+
+// Quita un token caducado de los dos sitios. Un doc que no existe no es un
+// error: no queda nada que limpiar.
+async function removeToken(uid, token) {
+  const userRef = db.collection("users").doc(uid);
+  await Promise.all([
+    privateRef(uid)
+      .update({ fcmTokens: FieldValue.arrayRemove(token) })
+      .catch(() => null),
+    userRef
+      .get()
+      .then((s) => (s.get("fcmToken") === token
+        ? userRef.update({ fcmToken: FieldValue.delete() })
+        : null))
+      .catch(() => null),
+  ]);
+}
+
+// Coordenada a 2 decimales (~1 km), con la mitad lejos del cero, igual que
+// KKEvent.roundCoordinate en la app (SEG-4)
+function round2(v) {
+  return (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
 }
 
 /**
@@ -51,16 +97,18 @@ async function notifyUsers({
   if (uids.length === 0) return;
 
   const refs = uids.map((uid) => db.collection("users").doc(uid));
-  const snaps = await db.getAll(...refs);
+  const snaps = await db.getAll(...refs, ...uids.map(privateRef));
+  const privates = snaps.slice(uids.length);
 
   const targets = []; // { uid, token }
-  for (const snap of snaps) {
-    if (!snap.exists) continue;
+  snaps.slice(0, uids.length).forEach((snap, i) => {
+    if (!snap.exists) return;
     const u = snap.data();
-    if (!u.fcmToken) continue;
-    if (!prefEnabled(u, prefKey)) continue;
-    targets.push({ uid: snap.id, token: u.fcmToken });
-  }
+    if (!prefEnabled(u, prefKey)) return;
+    for (const token of tokensOf(u, privates[i].data())) {
+      targets.push({ uid: snap.id, token });
+    }
+  });
   if (targets.length === 0) return;
 
   const stringData = {};
@@ -82,12 +130,7 @@ async function notifyUsers({
       code === "messaging/registration-token-not-registered" ||
       code === "messaging/invalid-registration-token"
     ) {
-      cleanups.push(
-        db
-          .collection("users")
-          .doc(targets[i].uid)
-          .update({ fcmToken: admin.firestore.FieldValue.delete() })
-      );
+      cleanups.push(removeToken(targets[i].uid, targets[i].token));
     } else {
       logger.warn("Fallo al enviar push", { uid: targets[i].uid, code });
     }
@@ -105,6 +148,9 @@ async function allOtherUserUids(excludeUid) {
 exports.onEventCreated = onDocumentCreated("events/{eventId}", async (event) => {
   const data = event.data && event.data.data();
   if (!data) return;
+  // SEG-4: los APK anteriores a la Fase 4 aún mandan el GPS exacto
+  const rounded = roundedCoords(data, "");
+  if (rounded) await event.data.ref.update(rounded);
   // Registros antiguos (restaurar una copia, sincronización muy tardía): no
   // son una KK «de ahora» y una copia de 500 KK mandaría 500 avisos.
   // Las fechas futuras tampoco (simétrico).
@@ -200,10 +246,11 @@ exports.deleteMyAccount = onCall(async (request) => {
     // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
     // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
     // los que participa, su indicador de «escribiendo» y su doc de usuario.
-    const [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap] =
+    const [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap] =
       await Promise.all([
         db.collection("events").where("userId", "==", uid).get(),
         db.collection("users").doc(uid).collection("monthly_stats").get(),
+        db.collection("users").doc(uid).collection("private").get(),
         db.collection("chat").where("userId", "==", uid).get(),
         db.collection("chat").where("senderUid", "==", uid).get(),
         db.collection("duels").where("participants", "array-contains", uid).get(),
@@ -218,7 +265,7 @@ exports.deleteMyAccount = onCall(async (request) => {
         refs.push(ref);
       }
     };
-    [eventsSnap, statsSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
+    [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
       s.docs.forEach((d) => add(d.ref))
     );
     add(db.collection("typing").doc(uid));
@@ -266,6 +313,12 @@ exports.deleteMyAccount = onCall(async (request) => {
 exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
   const m = event.data && event.data.data();
   if (!m) return;
+  // SEG-4: una KK compartida desde un APK anterior a la Fase 4 lleva el GPS
+  // exacto en metadata
+  if (m.type === "share_poop") {
+    const rounded = roundedCoords(m.metadata || {}, "metadata.");
+    if (rounded) await event.data.ref.update(rounded);
+  }
   // No avisar de los mensajes del sistema (logros, duelos, nudges)
   if (m.userId === "system" || m.type === "system") return;
   const authorUid = m.userId;
@@ -292,8 +345,9 @@ exports.onChatCreated = onDocumentCreated("chat/{msgId}", async (event) => {
 // sustituye el historial. Orden seguro: primero se escriben los nuevos y
 // después se borran los antiguos (leídos antes); si algo falla a medias
 // puede haber duplicados, pero nunca se pierde el historial, y reintentar lo
-// deja bien. Los contadores del doc del usuario (achStats, rachas...) los
-// recalcula el cliente, que tiene la lógica de logros.
+// deja bien. La función fija poopCount y lastPoop; el resto de contadores del
+// doc del usuario (achStats, rachas...) los recalcula el cliente, que tiene
+// la lógica de logros.
 const MAX_BACKUP_EVENTS = 5000;
 
 function finiteNumber(v) {
@@ -334,8 +388,8 @@ function sanitizeBackupEvent(raw, uid, fallbackName) {
   const lat = finiteNumber(raw.latitude);
   const lng = finiteNumber(raw.longitude);
   if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-    doc.latitude = lat;
-    doc.longitude = lng;
+    doc.latitude = round2(lat);
+    doc.longitude = round2(lng);
   }
   return doc;
 }
@@ -397,6 +451,18 @@ exports.restoreBackup = onCall(
       const deleted = oldSnap.docs.map((d) => writer.delete(d.ref));
       await writer.close();
       const deleteFailures = await countFailures(deleted);
+
+      // SEG-2: las reglas solo dejan al dueño mover poopCount de uno en uno,
+      // así que el total y el último registro los escribe la función. Las
+      // rachas y los meses dependen de la zona horaria y los calcula la app.
+      const newest = docs.reduce(
+        (max, d) => (max === null || d.timestamp.toMillis() > max.toMillis() ? d.timestamp : max),
+        null
+      );
+      await db.collection("users").doc(uid).set(
+        { poopCount: docs.length, lastPoop: newest || FieldValue.delete() },
+        { merge: true }
+      );
 
       logger.info("Copia restaurada", {
         uid,
@@ -507,4 +573,127 @@ exports.closeExpiredDuels = onSchedule("every day 04:00", async () => {
   const deletedPending = results.filter((r) => r.status === "fulfilled").length;
 
   logger.info("Duelos caducados", { closed, deletedPending });
+});
+
+// 8) Migración de la Fase 4 (SEG-4). La lanza el admin una vez desde su panel,
+// después de desplegar: saca el email y el token FCM del doc público de cada
+// usuario (los pasa a private/data) y redondea a ~1 km las coordenadas de los
+// eventos y de las KK compartidas en el chat. Idempotente: repetirla no
+// cambia nada. Se puede retirar cuando todos usen un APK de la Fase 4.
+function roundedCoords(data, prefix) {
+  const update = {};
+  for (const key of ["latitude", "longitude"]) {
+    const v = data[key];
+    if (typeof v === "number" && Number.isFinite(v) && round2(v) !== v) {
+      update[prefix + key] = round2(v);
+    }
+  }
+  return Object.keys(update).length > 0 ? update : null;
+}
+
+exports.migratePrivacy = onCall(
+  { timeoutSeconds: 540, memory: "512MiB" },
+  async (request) => {
+    const uid = request.auth && request.auth.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Debes iniciar sesión.");
+    }
+    const me = await db.collection("users").doc(uid).get();
+    if (me.get("role") !== "admin") {
+      throw new HttpsError(
+        "permission-denied",
+        "Solo el administrador puede lanzar la migración."
+      );
+    }
+
+    const [usersSnap, eventsSnap, chatSnap] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("events").get(),
+      db.collection("chat").where("type", "==", "share_poop").get(),
+    ]);
+    const legacyUsers = usersSnap.docs.filter(
+      (d) => d.get("email") !== undefined || d.get("fcmToken") !== undefined
+    );
+    const privates = legacyUsers.length > 0
+      ? await db.getAll(...legacyUsers.map((d) => privateRef(d.id)))
+      : [];
+
+    const counts = { users: 0, events: 0, chat: 0 };
+    let failed = 0;
+
+    // Por usuario, la copia en private y el borrado del doc público van en el
+    // mismo batch: si falla, el email y el token siguen donde estaban.
+    for (const [i, d] of legacyUsers.entries()) {
+      const email = d.get("email");
+      const token = d.get("fcmToken");
+      const priv = {};
+      // Si la app ya guardó el email en privado, ese es el bueno
+      if (typeof email === "string" && email && !privates[i].get("email")) {
+        priv.email = email;
+      }
+      if (typeof token === "string" && token) {
+        priv.fcmTokens = FieldValue.arrayUnion(token);
+      }
+      const batch = db.batch();
+      if (Object.keys(priv).length > 0) {
+        batch.set(privateRef(d.id), priv, { merge: true });
+      }
+      batch.update(d.ref, {
+        email: FieldValue.delete(),
+        fcmToken: FieldValue.delete(),
+      });
+      try {
+        await batch.commit();
+        counts.users++;
+      } catch (e) {
+        failed++;
+        logger.warn("No se pudo migrar el perfil", { uid: d.id, error: e.message });
+      }
+    }
+
+    // El manejador de cada escritura se engancha al crearla: un fallo durante
+    // close() no debe quedar como rechazo sin capturar (tumbaría la función).
+    const writer = db.bulkWriter();
+    const ops = [];
+    const track = (p) => ops.push(p.then(() => 0, () => 1));
+    for (const d of eventsSnap.docs) {
+      const update = roundedCoords(d.data(), "");
+      if (update) {
+        track(writer.update(d.ref, update));
+        counts.events++;
+      }
+    }
+    for (const d of chatSnap.docs) {
+      const update = roundedCoords(d.get("metadata") || {}, "metadata.");
+      if (update) {
+        track(writer.update(d.ref, update));
+        counts.chat++;
+      }
+    }
+    await writer.close();
+    failed += (await Promise.all(ops)).reduce((a, b) => a + b, 0);
+
+    logger.info("Migración de privacidad", { ...counts, failed });
+    return { ...counts, failed };
+  }
+);
+
+// 9) Lista blanca (SEG-1). Antes de crear una cuenta, por email o con Google,
+// su correo tiene que estar en authorized_emails, que gestiona el admin desde
+// su panel; la app recibe el error 'blocking-function-error-response'. Las
+// cuentas que ya existen no pasan por aquí. Requiere haber pasado el proyecto
+// a Identity Platform (consola → Authentication → Settings).
+exports.checkWhitelist = beforeUserCreated(async (event) => {
+  const email = ((event.data && event.data.email) || "").trim().toLowerCase();
+  const ref = email ? db.collection("authorized_emails").doc(email) : null;
+  const snap = ref ? await ref.get() : null;
+  if (!snap || !snap.exists) {
+    logger.info("Registro rechazado por la lista blanca", { email });
+    throw new AuthHttpsError(
+      "permission-denied",
+      "Tu correo no está en la lista de invitados."
+    );
+  }
+  // El panel de admin muestra quién de la lista ya tiene cuenta
+  await ref.update({ registered: true });
 });

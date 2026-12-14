@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp as initAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { initializeApp } from 'firebase/app';
 import {
@@ -33,8 +34,13 @@ const cloudFunctions = createRequire(import.meta.url)('../functions/index.js');
 const llamar = (nombre, datos) => httpsCallable(functions, nombre)(datos);
 const haceHoras = (h) => Date.now() - h * 3600 * 1000;
 
+// SEG-1: checkWhitelist solo deja crear cuentas de la lista blanca
+const invitar = (email) =>
+  db.doc(`authorized_emails/${email}`).set({ email, role: 'user', registered: false });
+
 async function nuevaUsuaria(nombre) {
   const email = `${nombre.toLowerCase()}-${Date.now()}@test.com`;
+  await invitar(email);
   const { user } = await createUserWithEmailAndPassword(auth, email, '123456');
   await db.doc(`users/${user.uid}`).set({ username: nombre, role: 'user' });
   return user.uid;
@@ -59,7 +65,7 @@ describe('restoreBackup (BUG-2)', () => {
       events: [
         { timestamp: haceHoras(1), difficulty: 9, estimatedWeight: 99999, latitude: 200, longitude: 10 },
         { timestamp: 'ayer' },
-        { timestamp: haceHoras(2), notes: 'x'.repeat(600), duration: 120.6 },
+        { timestamp: haceHoras(2), notes: 'x'.repeat(600), duration: 120.6, latitude: 40.41678, longitude: -3.70379 },
         { timestamp: Date.now() + 3600 * 1000 }, // futuro: se descarta
       ],
     });
@@ -83,8 +89,25 @@ describe('restoreBackup (BUG-2)', () => {
     const segundo = mios.find((e) => e.notes);
     assert.equal(segundo.notes.length, 500);
     assert.equal(segundo.duration, 121);
+    assert.equal(segundo.latitude, 40.42, 'las coordenadas se guardan a ~1 km');
+    assert.equal(segundo.longitude, -3.7);
 
     assert.ok((await db.doc('events/ajeno').get()).exists, 'no toca eventos de otros');
+
+    // SEG-2: el total y el último registro los fija la función
+    const perfil = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(perfil.poopCount, 2);
+    assert.equal(perfil.lastPoop.toMillis(), Math.max(...data.events.map((e) => e.timestamp)));
+    assert.equal(perfil.username, 'Ana', 'no pisa el resto del perfil');
+  });
+
+  test('una copia vacía deja el contador a 0 y sin último registro', async () => {
+    const uid = await nuevaUsuaria('Dani');
+    await db.doc(`users/${uid}`).update({ poopCount: 7, lastPoop: Timestamp.now() });
+    await llamar('restoreBackup', { events: [] });
+    const perfil = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(perfil.poopCount, 0);
+    assert.equal(perfil.lastPoop, undefined);
   });
 
   test('sin sesión se rechaza', async () => {
@@ -108,14 +131,100 @@ describe('deleteMyAccount (BUG-11)', () => {
       db.doc('chat/ajeno').set({ userId: 'otra', content: 'adiós' }),
       db.doc('duels/d1').set({ participants: [uid, 'otra'], status: 'active' }),
       db.doc(`typing/${uid}`).set({ name: 'Carla' }),
+      db.doc(`users/${uid}/private/data`).set({ email: 'carla@x.com', fcmTokens: ['t1'] }),
     ]);
 
     await llamar('deleteMyAccount');
 
-    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', `typing/${uid}`, `users/${uid}`]) {
+    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', `typing/${uid}`, `users/${uid}`, `users/${uid}/private/data`]) {
       assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
     }
     assert.ok((await db.doc('chat/ajeno').get()).exists);
+  });
+});
+
+describe('checkWhitelist (SEG-1)', () => {
+  test('sin estar en la lista no se puede crear la cuenta', async () => {
+    const email = `intrusa-${Date.now()}@test.com`;
+    await assert.rejects(createUserWithEmailAndPassword(auth, email, '123456'));
+    await assert.rejects(getAdminAuth().getUserByEmail(email), { code: 'auth/user-not-found' });
+  });
+
+  test('con el correo en la lista se crea y queda marcada como registrada', async () => {
+    const email = `invitada-${Date.now()}@test.com`;
+    await invitar(email);
+    await createUserWithEmailAndPassword(auth, email, '123456');
+    assert.equal((await db.doc(`authorized_emails/${email}`).get()).get('registered'), true);
+  });
+});
+
+describe('migratePrivacy (SEG-4)', () => {
+  test('solo el admin puede lanzarla', async () => {
+    await nuevaUsuaria('Eva');
+    await assert.rejects(llamar('migratePrivacy'), { code: 'functions/permission-denied' });
+  });
+
+  test('saca email y token del perfil público y redondea las coordenadas', async () => {
+    const admin = await nuevaUsuaria('Admin');
+    await db.doc(`users/${admin}`).update({ role: 'admin' });
+    await Promise.all([
+      db.doc('users/fran').set({ username: 'Fran', email: 'fran@x.com', fcmToken: 'viejo' }),
+      // Ya migrada por la app: su email privado manda
+      db.doc('users/gala').set({ username: 'Gala', email: 'antiguo@x.com' }),
+      db.doc('users/gala/private/data').set({ email: 'nuevo@x.com', fcmTokens: ['t1'] }),
+      db.doc('events/exacto').set({ userId: 'fran', latitude: 40.416775, longitude: -3.70379 }),
+      db.doc('events/redondo').set({ userId: 'fran', latitude: 40.42, longitude: -3.7 }),
+      db.doc('chat/kk').set({ type: 'share_poop', metadata: { latitude: 41.38879, longitude: 2.15899, weight: 200 } }),
+    ]);
+
+    const { data } = await llamar('migratePrivacy');
+    // Las coordenadas puede haberlas redondeado ya onEventCreated/onChatCreated
+    // al crear los docs: se comprueba el resultado, no quién lo hizo.
+    assert.equal(data.users, 2);
+    assert.equal(data.failed, 0);
+
+    const fran = (await db.doc('users/fran').get()).data();
+    assert.equal(fran.email, undefined);
+    assert.equal(fran.fcmToken, undefined);
+    assert.equal(fran.username, 'Fran');
+    assert.deepEqual((await db.doc('users/fran/private/data').get()).data(),
+      { email: 'fran@x.com', fcmTokens: ['viejo'] });
+    assert.equal((await db.doc('users/gala/private/data').get()).get('email'), 'nuevo@x.com');
+
+    const exacto = (await db.doc('events/exacto').get()).data();
+    assert.equal(exacto.latitude, 40.42);
+    assert.equal(exacto.longitude, -3.7);
+    const kk = (await db.doc('chat/kk').get()).get('metadata');
+    assert.deepEqual(kk, { latitude: 41.39, longitude: 2.16, weight: 200 });
+
+    // Idempotente
+    const otra = await llamar('migratePrivacy');
+    assert.deepEqual(otra.data, { users: 0, events: 0, chat: 0, failed: 0 });
+  });
+});
+
+describe('redondeo del GPS al crear (SEG-4, APK antiguos)', () => {
+  async function esperar(comprobar) {
+    const fin = Date.now() + 10000;
+    while (Date.now() < fin) {
+      if (await comprobar()) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.fail('el trigger no redondeó a tiempo');
+  }
+
+  test('una KK y una KK compartida con el GPS exacto se guardan a ~1 km', async () => {
+    await db.doc('events/apkViejo').set({
+      userId: 'x', timestamp: Timestamp.now(), latitude: 40.416775, longitude: -3.70379,
+    });
+    await db.doc('chat/apkViejo').set({
+      userId: 'x', type: 'share_poop', content: 'kk', timestamp: Timestamp.now(),
+      metadata: { latitude: 41.38879, longitude: 2.15899 },
+    });
+    await esperar(async () => (await db.doc('events/apkViejo').get()).get('latitude') === 40.42);
+    await esperar(async () => (await db.doc('chat/apkViejo').get()).get('metadata.latitude') === 41.39);
+    assert.equal((await db.doc('events/apkViejo').get()).get('longitude'), -3.7);
+    assert.equal((await db.doc('chat/apkViejo').get()).get('metadata.longitude'), 2.16);
   });
 });
 
