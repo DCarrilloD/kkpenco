@@ -458,28 +458,29 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     }
   }
 
-  // K$ ganados en la partida en curso. Se acumulan en memoria y se guardan con
-  // UNA escritura al salir de la partida: antes era una escritura por moneda,
-  // y cada una refrescaba el ranking de todo el grupo.
+  // K$ ganados en la partida en curso, sin el bonus del título. Se acumulan en
+  // memoria y se guardan con UNA escritura al salir de la partida: antes era
+  // una escritura por moneda, y cada una refrescaba el ranking de todo el grupo.
   int _pendingKcoins = 0;
 
   void _onGameKcoins(int coins) {
-    if (_activeBuffCategory == AchievementCategory.streaks) coins = (coins * 1.25).ceil();
     _pendingKcoins += coins;
   }
 
   Future<void> _flushKcoins() async {
     if (_pendingKcoins <= 0) return;
-    final amount = _pendingKcoins;
+    final earned = _pendingKcoins;
     _pendingKcoins = 0;
     final user = _authService.currentUser;
     if (user == null) return;
+    // El bonus se aplica al total, no moneda a moneda
+    final amount = Achievement.kcoinsWithBuff(earned, _activeBuffCategory);
     try {
       await _dbService.addKcoins(user.uid, amount);
     } catch (e) {
       // Se reintentan en el siguiente volcado en vez de perder la partida
       debugPrint('No se pudieron guardar $amount K\$: $e');
-      _pendingKcoins += amount;
+      _pendingKcoins += earned;
     }
   }
 

@@ -159,6 +159,13 @@ describe('users: economía del dueño', () => {
     await assertFails(updateDoc(ana(), { duelsCompleted: 0 }));
   });
 
+  test('la recompensa del chat escribe K$ y el contador del tope diario', async () => {
+    await assertSucceeds(setDoc(ana(), {
+      kcoins: increment(2),
+      chatRewards: { day: '2026-12-14', reaction: 1, share: 0, photo: 0 },
+    }, { merge: true }));
+  });
+
   test('una skin solo se desbloquea pagando', async () => {
     await assertFails(updateDoc(ana(), { unlockedSkins: arrayUnion('👑') }));
     await assertSucceeds(updateDoc(ana(), {

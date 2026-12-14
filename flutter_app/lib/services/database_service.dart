@@ -13,6 +13,9 @@ import '../models/chat_message.dart';
 import '../models/achievement.dart';
 import '../models/achievement_stats.dart';
 import '../models/monthly_stat.dart';
+import '../repositories/economy_repository.dart';
+import '../repositories/firestore_economy_repository.dart';
+import '../repositories/mock_economy_repository.dart';
 
 // Estructura para paginación
 class PagedEventsResult {
@@ -86,9 +89,6 @@ class DatabaseService {
   
   static final List<Map<String, dynamic>> _mockDuels = [];
   static final _duelsStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
-  
-  static final _achievementUnlockedStreamController = StreamController<String>.broadcast();
-  static Stream<String> get onAchievementUnlocked => _achievementUnlockedStreamController.stream;
 
   // Presencia de escritura
   static final Map<String, String> _mockTypingUsers = {};
@@ -391,14 +391,6 @@ class DatabaseService {
       'month': monthStr,
     }, SetOptions(merge: true));
 
-    // Notificar los logros desbloqueados para el popup de la UI (optimista: la
-    // escritura ya está encolada y visible localmente).
-    void emitUnlocked() {
-      for (final id in unlockedAchievements) {
-        _achievementUnlockedStreamController.add(id);
-      }
-    }
-
     // Lógica secundaria: solo el recuento de duelos activos (consulta la
     // colección `duels`). Los logros ya van resueltos en el batch.
     Future<void> runSecondaryLogic() async {
@@ -407,7 +399,6 @@ class DatabaseService {
 
     if (waitForServerAck) {
       await batch.commit();
-      emitUnlocked();
       await runSecondaryLogic();
     } else {
       // Escritura optimista: la persistencia deja la escritura encolada y
@@ -415,7 +406,6 @@ class DatabaseService {
       unawaited(batch.commit().catchError((Object e) {
         debugPrint('Error al confirmar el guardado del evento: $e');
       }));
-      emitUnlocked();
       unawaited(runSecondaryLogic().catchError((Object e) {
         debugPrint('Error en la lógica secundaria de addEvent: $e');
       }));
@@ -913,11 +903,11 @@ class DatabaseService {
       _saveMockData();
       
       if (message.type == 'share_poop') {
-        await addKcoins(message.userId, 10);
+        await _economy.grantChatReward(message.userId, ChatReward.share);
         await unlockAchievement(message.userId, 'socializer', message.displayName);
       }
       if (message.type == 'image') {
-        await addKcoins(message.userId, 15);
+        await _economy.grantChatReward(message.userId, ChatReward.photo);
         final prefs = await SharedPreferences.getInstance();
         final count = (prefs.getInt('photo_count_${message.userId}') ?? 0) + 1;
         await prefs.setInt('photo_count_${message.userId}', count);
@@ -952,11 +942,11 @@ class DatabaseService {
 
     await _chatRef.add(messageToSend);
     if (message.type == 'share_poop') {
-      await addKcoins(message.userId, 10);
+      await _economy.grantChatReward(message.userId, ChatReward.share);
       await unlockAchievement(message.userId, 'socializer', message.displayName);
     }
     if (message.type == 'image') {
-      await addKcoins(message.userId, 15);
+      await _economy.grantChatReward(message.userId, ChatReward.photo);
       final userRef = _db.collection('users').doc(message.userId);
       await userRef.set({
         'photoCount': FieldValue.increment(1),
@@ -1034,7 +1024,7 @@ class DatabaseService {
           _chatStreamController.add(List.from(_mockChatMessages));
           
           if (isAdding) {
-            await addKcoins(userId, 2);
+            await _economy.grantChatReward(userId, ChatReward.reaction);
             final prefs = await SharedPreferences.getInstance();
             final countKey = 'reaction_count_$userId';
             final count = (prefs.getInt(countKey) ?? 0) + 1;
@@ -1096,7 +1086,7 @@ class DatabaseService {
     });
 
     if (wasAdded) {
-      await addKcoins(userId, 2);
+      await _economy.grantChatReward(userId, ChatReward.reaction);
     }
     if (shouldUnlockCritic) {
       await unlockAchievement(userId, 'critic', null);
@@ -1385,291 +1375,47 @@ class DatabaseService {
     _rankingStreamController.add(List.from(_mockRankings));
   }
 
-  // --- LOOP DE MEJORA Y TIENDA ZEN (K-COINS / SKINS) ---
-  Future<Map<String, dynamic>> getUserZenProfile(String userId) async {
-    if (useMockData) {
-      final prefs = await SharedPreferences.getInstance();
-      final kcoins = prefs.getInt('zen_kcoins_$userId') ?? 50; // Inicia con 50 de regalo en mock
-      final equippedSkin = prefs.getString('zen_equipped_skin_$userId') ?? '💩';
-      final unlockedSkins = prefs.getStringList('zen_unlocked_skins_$userId') ?? ['💩'];
-      final equippedTitle = prefs.getString('equipped_title_$userId');
-      
-      final activePowerups = {
-        'shield': prefs.getBool('zen_powerup_shield_$userId') ?? false,
-        'spring': prefs.getBool('zen_powerup_spring_$userId') ?? false,
-        'magnet': prefs.getBool('zen_powerup_magnet_$userId') ?? false,
-        'life': prefs.getBool('zen_powerup_life_$userId') ?? false,
-        'passive_magnet': prefs.getBool('zen_passive_magnet_$userId') ?? false,
-        'passive_insurance': prefs.getBool('zen_passive_insurance_$userId') ?? false,
-      };
+  // --- ECONOMÍA: K$, tienda del Modo Juanito y logros (EconomyRepository) ---
 
-      return {
-        'kcoins': kcoins,
-        'equippedSkin': equippedSkin,
-        'unlockedSkins': unlockedSkins,
-        'equippedTitle': equippedTitle,
-        'activePowerups': activePowerups,
-      };
-    }
-    
-    // Perfil por defecto: se usa si el documento no existe o si la lectura de
-    // Firestore falla (sin conexión, primer arranque, etc.), para que entrar
-    // al Modo Juanito nunca reviente con un error visible al usuario.
-    Map<String, dynamic> defaultProfile() => {
-      'kcoins': 0,
-      'equippedSkin': '💩',
-      'unlockedSkins': ['💩'],
-      'equippedTitle': null,
-      'activePowerups': <String, dynamic>{},
-    };
+  static final EconomyRepository _firestoreEconomy = FirestoreEconomyRepository();
+  static final EconomyRepository _mockEconomy =
+      MockEconomyRepository(onKcoinsChanged: _setMockRankingKcoins);
 
-    try {
-      final doc = await _db.collection('users').doc(userId).get();
-      if (!doc.exists) return defaultProfile();
-      final data = doc.data();
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  EconomyRepository get _economy => useMockData ? _mockEconomy : _firestoreEconomy;
 
-      List<String> unlockedSkins = ['💩'];
-      if (data?['unlockedSkins'] is Iterable) {
-        unlockedSkins = (data!['unlockedSkins'] as Iterable).map((e) => e.toString()).toList();
+  // El ranking simulado también muestra los K$
+  static void _setMockRankingKcoins(String userId, int kcoins) {
+    for (var user in _mockRankings) {
+      if (user['uid'] == userId) {
+        user['kcoins'] = kcoins;
+        break;
       }
-
-      return {
-        'kcoins': data?['kcoins'] ?? 0,
-        'equippedSkin': data?['equippedSkin'] ?? '💩',
-        'unlockedSkins': unlockedSkins,
-        'equippedTitle': data?['equippedTitle'],
-        'activePowerups': data?['activePowerups'] ?? <String, dynamic>{},
-      };
-    } catch (e) {
-      debugPrint('Error leyendo perfil Zen de Firestore: $e');
-      return defaultProfile();
     }
+    _rankingStreamController.add(List.from(_mockRankings));
   }
 
-  Future<void> addKcoins(String userId, int amount) async {
-    try {
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        final key = 'zen_kcoins_$userId';
-        final current = prefs.getInt(key) ?? 50;
-        final newAmt = (current + amount).clamp(0, 99999);
-        await prefs.setInt(key, newAmt);
-        
-        // Actualizar localmente en rankings mock
-        for (var user in _mockRankings) {
-          if (user['uid'] == userId) {
-            user['kcoins'] = newAmt;
-            break;
-          }
-        }
-        _rankingStreamController.add(List.from(_mockRankings));
-        
-        if (newAmt >= 500) {
-          await unlockAchievement(userId, 'caca_capitalist', null);
-        }
-        return;
-      }
-      
-      final userRef = _db.collection('users').doc(userId);
-      await userRef.set({
-        'kcoins': FieldValue.increment(amount),
-      }, SetOptions(merge: true));
+  Future<Map<String, dynamic>> getUserZenProfile(String userId) =>
+      _economy.getUserZenProfile(userId);
 
-      // El logro solo puede desbloquearse con incrementos positivos, y una vez
-      // desbloqueado (o verificado en esta sesión) no hace falta releer el
-      // saldo tras cada increment: los minijuegos llaman esto muy a menudo.
-      if (amount > 0 && !_capitalistDone.contains(userId)) {
-        final doc = await userRef.get();
-        final data = doc.data();
-        final achievements = List<String>.from(data?['achievements'] ?? const []);
-        if (achievements.contains('caca_capitalist')) {
-          _capitalistDone.add(userId);
-        } else if ((data?['kcoins'] as int? ?? 0) >= 500) {
-          _capitalistDone.add(userId);
-          await unlockAchievement(userId, 'caca_capitalist', null);
-        }
-      }
-    } catch (e) {
-      debugPrint('Error al agregar Kcoins: $e');
-    }
-  }
+  Future<void> addKcoins(String userId, int amount) => _economy.addKcoins(userId, amount);
 
-  // Usuarios con 'caca_capitalist' ya desbloqueado en esta sesión (evita un
-  // get por cada addKcoins una vez conseguido el logro).
-  static final Set<String> _capitalistDone = {};
+  Future<bool> buySkin(String userId, String skin, int cost) =>
+      _economy.buySkin(userId, skin, cost);
 
-  Future<bool> buySkin(String userId, String skin, int cost) async {
-    try {
-      if (useMockData) {
-        final profile = await getUserZenProfile(userId);
-        final kcoins = (profile['kcoins'] as num?)?.toInt() ?? 0;
-        final unlocked = List<String>.from(profile['unlockedSkins']);
+  Future<bool> buyPowerupTransaction(String userId, String powerupId, int cost,
+          {bool isPassive = false}) =>
+      _economy.buyPowerup(userId, powerupId, cost, isPassive: isPassive);
 
-        if (kcoins < cost || unlocked.contains(skin)) {
-          return false;
-        }
+  Future<void> consumePowerup(String userId, String powerupId) =>
+      _economy.consumePowerup(userId, powerupId);
 
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setInt('zen_kcoins_$userId', kcoins - cost);
-        unlocked.add(skin);
-        await prefs.setStringList('zen_unlocked_skins_$userId', unlocked);
+  Future<void> equipSkin(String userId, String skin) => _economy.equipSkin(userId, skin);
 
-        if (unlocked.length >= 3) {
-          await unlockAchievement(userId, 'fashion_poop', null);
-        }
-        return true;
-      }
-
-      // Saldo y skins se validan DENTRO de la transacción (mismo patrón que
-      // buyPowerupTransaction): validar con una lectura previa permitía que
-      // dos compras simultáneas dejaran el saldo en negativo.
-      final userRef = _db.collection('users').doc(userId);
-      int skinsAfterPurchase = 0;
-      final bought = await _db.runTransaction<bool>((transaction) async {
-        final snap = await transaction.get(userRef);
-        if (!snap.exists) return false;
-
-        final data = snap.data();
-        final currentCoins = data?['kcoins'] as int? ?? 0;
-        final unlocked = (data?['unlockedSkins'] is Iterable)
-            ? (data!['unlockedSkins'] as Iterable).map((e) => e.toString()).toList()
-            : <String>['💩'];
-
-        if (currentCoins < cost || unlocked.contains(skin)) return false;
-
-        transaction.update(userRef, {
-          'kcoins': FieldValue.increment(-cost),
-          'unlockedSkins': FieldValue.arrayUnion([skin]),
-        });
-        skinsAfterPurchase = unlocked.length + 1;
-        return true;
-      });
-
-      if (!bought) return false;
-
-      if (skinsAfterPurchase >= 3) {
-        await unlockAchievement(userId, 'fashion_poop', null);
-      }
-      return true;
-    } catch (e) {
-      debugPrint('Error al comprar skin: $e');
-      return false;
-    }
-  }
-
-  Future<bool> buyPowerupTransaction(String userId, String powerupId, int cost, {bool isPassive = false}) async {
-    try {
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        final currentCoins = prefs.getInt('zen_kcoins_$userId') ?? 50;
-        
-        if (currentCoins < cost) return false;
-        
-        await prefs.setInt('zen_kcoins_$userId', currentCoins - cost);
-        if (isPassive) {
-          await prefs.setBool('zen_passive_${powerupId}_$userId', true);
-        } else {
-          await prefs.setBool('zen_powerup_${powerupId}_$userId', true);
-        }
-        
-        // Actualizar localmente en rankings mock
-        for (var user in _mockRankings) {
-          if (user['uid'] == userId) {
-            user['kcoins'] = currentCoins - cost;
-            break;
-          }
-        }
-        _rankingStreamController.add(List.from(_mockRankings));
-        return true;
-      }
-
-      final userRef = _db.collection('users').doc(userId);
-      return await _db.runTransaction<bool>((transaction) async {
-        final snap = await transaction.get(userRef);
-        if (!snap.exists) return false;
-        
-        final data = snap.data();
-        final currentCoins = data?['kcoins'] as int? ?? 0;
-        
-        if (currentCoins < cost) return false;
-        
-        String dbKey = isPassive ? 'activePowerups.passive_$powerupId' : 'activePowerups.$powerupId';
-        
-        transaction.update(userRef, {
-          'kcoins': FieldValue.increment(-cost),
-          dbKey: true,
-        });
-        
-        return true;
-      });
-    } catch (e) {
-      debugPrint('Error en transacción de powerup: $e');
-      return false;
-    }
-  }
-
-  /// Gasta un power-up de un solo uso (shield/spring/magnet/life) al empezar
-  /// una partida que lo aprovecha. Los pasivos no se consumen nunca.
-  Future<void> consumePowerup(String userId, String powerupId) async {
-    try {
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool('zen_powerup_${powerupId}_$userId', false);
-        return;
-      }
-      await _db.collection('users').doc(userId).set({
-        'activePowerups': {powerupId: false},
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('Error al consumir powerup: $e');
-    }
-  }
-
-  Future<void> equipSkin(String userId, String skin) async {
-    try {
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('zen_equipped_skin_$userId', skin);
-        return;
-      }
-      await _db.collection('users').doc(userId).set({
-        'equippedSkin': skin,
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('Error al equipar skin: $e');
-    }
-  }
-
-
-  Future<void> unlockAchievement(String userId, String achievementId, String? username) async {
-    try {
-      if (useMockData) {
-        final prefs = await SharedPreferences.getInstance();
-        final key = 'unlocked_achievements_$userId';
-        final list = prefs.getStringList(key) ?? ['first_poop'];
-        if (!list.contains(achievementId)) {
-          list.add(achievementId);
-          await prefs.setStringList(key, list);
-          
-          _achievementUnlockedStreamController.add(achievementId);
-        }
-        return;
-      }
-
-      final userRef = _db.collection('users').doc(userId);
-      final snap = await userRef.get();
-      final list = List<String>.from(snap.data()?['achievements'] ?? []);
-      if (!list.contains(achievementId)) {
-        await userRef.set({
-          'achievements': FieldValue.arrayUnion([achievementId]),
-        }, SetOptions(merge: true));
-
-        _achievementUnlockedStreamController.add(achievementId);
-      }
-    } catch (e) {
-      debugPrint('Error al desbloquear logro: $e');
-    }
-  }
+  // [username] no se usa (tampoco antes): sale cuando los llamadores pasen a
+  // sus repositorios.
+  Future<void> unlockAchievement(String userId, String achievementId, String? username) =>
+      _economy.unlockAchievement(userId, achievementId);
 
   Future<void> shareAchievementToChat(String userId, String username, String achievementId) async {
     try {
@@ -2112,6 +1858,7 @@ class DatabaseService {
     await prefs.remove('zen_unlocked_skins_$uid');
     await prefs.remove('unlocked_achievements_$uid');
     await prefs.remove('equipped_title_$uid');
+    await prefs.remove('chat_rewards_$uid');
     _saveMockData();
   }
 

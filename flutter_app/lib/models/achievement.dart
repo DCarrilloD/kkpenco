@@ -620,6 +620,12 @@ class Achievement {
     }
   }
 
+  /// K$ que se guardan por [earned] K$ ganados en minijuegos con el poder del
+  /// título equipado. «Fiebre del Oro» (rachas) da +25 % sobre el total: antes
+  /// se redondeaba hacia arriba moneda a moneda y un +1 se convertía en +2.
+  static int kcoinsWithBuff(int earned, AchievementCategory? category) =>
+      category == AchievementCategory.streaks ? (earned * 1.25).round() : earned;
+
   static String getBuffDescription(AchievementCategory? category) {
     if (category == null) return 'Sin poder activo.';
     switch (category) {
