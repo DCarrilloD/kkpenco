@@ -4,7 +4,7 @@ aliases: [Autenticación, auth_service.dart, Google Sign-In]
 ---
 # AuthService
 
-`lib/services/auth_service.dart` (502 líneas). Envuelve **Firebase Auth** y el documento `users/{uid}`. También declara la bandera global `useMockData` (ver [[Modo simulación (mock)]]).
+`lib/services/auth_service.dart` (572 líneas). Envuelve **Firebase Auth**, el documento `users/{uid}` y el privado `users/{uid}/private/data` (email y tokens FCM, que solo lee el dueño). También declara la bandera global `useMockData` (ver [[Modo simulación (mock)]]).
 
 ## API
 
@@ -13,22 +13,23 @@ aliases: [Autenticación, auth_service.dart, Google Sign-In]
 | `userChanges` | Stream de `AppUser?` (`authStateChanges` mapeado). En mock, un `StreamController` |
 | `currentUser` | Usuario actual (`displayName`, si falta, pasa a "Sin Nombre") |
 | `getUserProfile(uid)` | Lee `users/{uid}` |
-| `signUp(username, email, password)` | Crea el usuario en Auth, `updateDisplayName` y el doc `users` con `role: 'user'`. Traduce los errores al español |
+| `signUp(username, email, password)` | Crea el usuario en Auth (la función `checkWhitelist` lo rechaza si el email no está en la lista blanca), `updateDisplayName` y, en un batch, el doc `users` con `role: 'user'` y el email en `private/data`. Traduce los errores al español |
 | `signIn(email, password)` | Login con email y contraseña |
 | `signInWithGoogle()` | Login con Google, con plan B por navegador (ver abajo) |
 | `updateProfile(displayName?, avatarImage?)` | Sube el avatar a `avatars/{uid}.jpg` (`image/jpeg`) y actualiza Auth y Firestore |
-| `signOut()` | Cierra la sesión de Google (si se usó) y la de Firebase |
-| `changeEmail(currentPassword, newEmail)` | Reautentica → `verifyBeforeUpdateEmail`. **No** escribe en Firestore |
-| `changePassword(current, new)` | Reautentica → `updatePassword` |
-| `reauthenticate(password)` | `EmailAuthProvider.credential` |
-| `deleteMyAccountRemote(password)` | Reautentica → callable `deleteMyAccount` → `signOut`. Ver [[Cloud Functions]] |
-| `deleteAccount(password)` | Solo se usa en mock |
-| `syncEmailWithFirestore()` | Al arrancar: copia el email de Auth (la fuente de verdad) a Firestore |
+| `signOut()` | Vacía la caché de eventos del grupo y cierra la sesión de Google (si se usó) y la de Firebase |
+| `changeEmail(currentPassword?, newEmail)` | Reautentica → `verifyBeforeUpdateEmail`. **No** escribe en Firestore. `currentPassword` es `null` en las cuentas de Google |
+| `changePassword(currentPassword, newPassword)` | Reautentica → `updatePassword`. Solo para cuentas con contraseña |
+| `reauthenticate(password?)` | Con contraseña, `EmailAuthProvider.credential`; en las cuentas de Google, `reauthenticateWithProvider` con la cuenta de la sesión como `login_hint` |
+| `deleteMyAccountRemote()` | Callable `deleteMyAccount` → `signOut`. Quien llama ya ha pasado por `reauthenticate`. En mock borra los datos simulados con `deleteAllUserData`. Ver [[Cloud Functions]] |
+| `usesPassword` | Si la cuenta entra con contraseña (proveedor `password`) |
+| `supportsGoogleSignIn` / `simulatesBiometrics` | Capacidades que la UI consulta en vez de leer `useMockData` (`false`/`true` en mock) |
+| `syncEmailWithFirestore()` | Al arrancar: copia el email de Auth (la fuente de verdad) a `private/data` |
 | `syncDisplayNameFromFirestore()` | Al arrancar: si `displayName` de Auth está vacío, lo recupera de `username` en Firestore (la fuente de verdad) |
 | `isBiometricEnabled` / `setBiometricEnabled` | Preferencia local `biometrics_enabled` |
 
 ## Fuentes de verdad
-- **Email** → Firebase Auth. Firestore guarda una copia que se reconcilia al arrancar, porque un cambio de email se confirma con un enlace y la app puede estar cerrada.
+- **Email** → Firebase Auth. `users/{uid}/private/data` guarda una copia que se reconcilia al arrancar, porque un cambio de email se confirma con un enlace y la app puede estar cerrada.
 - **Nombre** → `users.username` en Firestore. Se reconcilia porque `updateDisplayName()` a veces no llegaba a guardarse en la caché local, y las KKs nuevas se grababan como **"Sin Nombre"**. Ese bug se arregló en el commit `c74925a`, junto con `backfillMissingDisplayNames`, que repara los registros antiguos al editar el perfil.
 
 ## Google Sign-In
@@ -45,12 +46,13 @@ flowchart TD
 ```
 - El **plan B** existe porque en un móvil con **ROM custom**, Credential Manager nunca llega a dibujar el selector de cuentas y `authenticate()` se queda colgado. En un emulador con GMS de serie funciona bien.
 - Hace falta registrar en Firebase las **SHA-1/256** de *debug*, de *release* y de **Play App Signing**. Ver [[Configuración Android y firma]].
-- El botón no aparece en mock porque Windows no soporta `google_sign_in`.
+- El botón no aparece en mock (`supportsGoogleSignIn` es `false`) porque Windows no soporta `google_sign_in`.
 
 ## Roles y admin
 - El registro **siempre** crea `role: 'user'`. Antes se intentaba poner `admin` al primer usuario, pero las reglas lo rechazaban y fallaba su propio registro.
 - **Para hacer admin a alguien:** en la consola de Firestore, `users/{uid}.role = 'admin'`.
-- La comprobación en cliente es `DatabaseService.isAdminUser(uid)`, que lee el rol. En el servidor, la función `isAdmin()` de las [[Reglas de seguridad]].
+- La comprobación en cliente es `DatabaseService.isAdminUser(uid)` (en `AdminRepository`), que lee el rol. En el servidor, la función `isAdmin()` de las [[Reglas de seguridad]].
+- Quién puede registrarse lo decide la lista blanca (`authorized_emails`), que gestiona el admin y aplica en el servidor la función `checkWhitelist`. Ver [[Panel de administración y whitelist]].
 
-> [!bug] Cuentas que solo usan Google
-> `reauthenticate`, `changePassword`, `changeEmail` y `deleteMyAccountRemote` usan `EmailAuthProvider` con contraseña. Una cuenta creada **solo con Google** no tiene contraseña, así que **no puede borrar la cuenta ni cambiar el email o la contraseña** desde la app. Ver [[Pendientes, riesgos y hallazgos]].
+> [!success] Cuentas que solo usan Google (BUG-3, resuelto en la Fase 5)
+> Antes todo pasaba por `EmailAuthProvider`, así que una cuenta creada **solo con Google** no podía borrarse ni cambiar el email. Ahora `reauthenticate` las confirma con Google, y la UI oculta «cambiar contraseña» cuando `usesPassword` es `false`.

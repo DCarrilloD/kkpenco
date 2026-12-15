@@ -4,14 +4,14 @@ aliases: [main.dart, Navegación, AuthWrapper]
 ---
 # Arranque y navegación
 
-Todo está en `lib/main.dart` (630 líneas).
+Todo está en `lib/main.dart` (744 líneas).
 
 ## `main()` paso a paso
 1. `WidgetsFlutterBinding.ensureInitialized()`
 2. **Android**: `FlutterDisplayMode.setLowRefreshRate()` fuerza 60 Hz para ahorrar batería.
 3. **Android/iOS**: `HomeWidget.registerInteractivityCallback(interactiveCallback)`. Ver [[Widgets de escritorio]].
-4. **Firebase**: en Windows activa el [[Modo simulación (mock)]]; en el resto, `Firebase.initializeApp(DefaultFirebaseOptions.currentPlatform)`. Si falla, también pasa a mock.
-5. **Android sin mock**: `FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler)`. Ver [[Notificaciones push]].
+4. **Firebase**: en Windows activa el [[Modo simulación (mock)]]; en el resto, `Firebase.initializeApp(DefaultFirebaseOptions.currentPlatform)` y después **App Check** (solo Android: Play Integrity en release y el proveedor de depuración en debug). Si falla, en debug pasa a mock; en release muestra `FirebaseInitErrorApp`, una pantalla de error con «Reintentar».
+5. **Android sin mock**: `FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler)` (ver [[Notificaciones push]]) y **Crashlytics** para los errores no capturados (en debug no envía nada).
 6. `runApp(KKpencoApp())` → `MaterialApp(title: 'KKpenco 2026', theme: AppTheme.darkTheme, home: AuthWrapper())`.
 
 ## `AuthWrapper`
@@ -30,7 +30,7 @@ Un `StreamBuilder<AppUser?>` sobre `AuthService().userChanges`:
 | 3 | Perfil | `assets/3.png` | [[Perfil y gestión de cuenta]] |
 
 - **`IndexedStack` lazy**: una pestaña solo se monta la primera vez que se visita (`_builtTabs`). Después se queda viva, con su estado y sus streams.
-- **Transición**: un `AnimationController` de 320 ms con `AnimatedBuilder`. Hace un zoom sutil (escala 1.03 o 0.97 según la dirección) y un fundido de 0.35 a 1, con `easeOutCubic`.
+- **Transición**: un `AnimationController` de 320 ms que mueve un `FadeTransition` y un `ScaleTransition` (REN-6: animan la capa sin reconstruir nada en cada frame; antes era `AnimatedBuilder` + `Opacity` + `Transform.scale`). Hace un zoom sutil (escala 1.03 o 0.97 según la dirección) y un fundido de 0.35 a 1, con `easeOutCubic`. Un `RepaintBoundary` evita repintar las pantallas durante la animación.
 - **Barra inferior** propia (no usa `BottomNavigationBar`): fondo `#181818`, iconos de 44 px, y el seleccionado se ve más grande y opaco.
 - **`_OfflineBanner`**: barra naranja con el texto "Sin conexión — tus registros se sincronizarán al volver" cuando `ConnectivityService` dice que no hay red.
 
@@ -45,8 +45,5 @@ Un `StreamBuilder<AppUser?>` sobre `AuthService().userChanges`:
 - Ranking → [[Mapa de calor y conquista mundial]]
 - Perfil → [[Logros]], [[Panel de estadísticas]] (con biometría si está activada), [[Panel de administración y whitelist]] (solo admin) y ajustes de notificaciones
 
-## Riverpod (inactivo)
-`lib/providers/auth_provider.dart` define `authServiceProvider`, `databaseServiceProvider`, `authStateProvider`, `currentUserProvider` e `isAdminProvider`, pero **`main.dart` no tiene `ProviderScope`**, así que no hay `ref` en ningún widget. Es código muerto mientras no se adopte. Ver [[Pendientes, riesgos y hallazgos]].
-
-> [!note] Discrepancia con `CLAUDE.md`
-> `CLAUDE.md` habla de un `AnimatedSwitcher`. En realidad es `IndexedStack` + `AnimatedBuilder` (con `Opacity` y `Transform.scale`).
+## Sin librería de estado
+Hasta la Fase 7 había un `lib/providers/auth_provider.dart` con providers de Riverpod que nunca se usaron (no había `ProviderScope`). Se borró en el PR 7.1, junto con la dependencia.

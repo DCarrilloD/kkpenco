@@ -4,8 +4,24 @@ aliases: [Plan de desarrollo, Plan v3]
 ---
 # Plan de desarrollo (propuesto 2026-12-10)
 
-> [!warning] Estado: **PROPUESTO, falta tu aprobación**
-> Lo generó el comando `ecc:plan`. No se ha tocado código de la app más allá del arreglo de la CI. Para arrancar, responde «adelante», «adelante con la fase N» o «modifica: …».
+> [!success] Estado: **fases 0-7 hechas y mergeadas en `main`; sin desplegar**
+> Se aprobó el 2026-12-10 y cada fase entró por un PR con la CI en verde. Las decisiones D1-D4 se tomaron todas con la opción **a**. Lo que falta: desplegar en orden (ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]), probar en un dispositivo real y la Fase 8.
+
+## Estado de ejecución
+
+| Fase | PR | Mergeado | Notas |
+|---|---|---|---|
+| 0 · Desbloqueo | directo a `main` (`b6e8d79`, `6dce205`, `702a562`) | 2026-12-10 | Firma de release, CI en los PR |
+| 1 · Arreglos rápidos | #1 | 2026-12-10 | |
+| 2 · Red de seguridad | #2 | 2026-12-10 | Tests de reglas y de widget, Crashlytics, cobertura mínima en la CI |
+| 3 · Integridad de datos y economía | #3 | 2026-12-10 | Borrar revierte todo (BUG-4), racha mostrada (BUG-6), `restoreBackup`, `closeExpiredDuels` |
+| 4 · Seguridad y privacidad | #4 | 2026-12-14 | Reglas de economía (SEG-2), `private/data`, push multidispositivo, GPS a ~1 km, lista blanca en servidor y App Check |
+| 5 · Cuentas y funciones | #5 | 2026-12-14 | Reautenticación con Google (BUG-3), selectores de color y dificultad (BUG-8), `firebase_options` de `com.kkpenco.app` |
+| 6 · Rendimiento | #6 | 2026-12-14 | |
+| 7 · Arquitectura y limpieza | #7-#14 | 2026-12-14 y 2026-12-15 | 7.1 limpieza · 7.2 economía (+ tope diario del chat) · 7.3 chat · 7.4 duelos · 7.5 eventos · 7.6 admin/perfil, UI sin mock y `strict-casts` · 7.7 dependencias · 7.8 documentación |
+| 8 · Claude Code Game Studios | — | — | Pendiente; elegir entre las opciones a/b/c al empezar |
+
+La Fase 7 dividió `DatabaseService` en un repositorio por dominio en este orden: Economía → Chat → Duelos → Eventos → Admin/Perfil. Economía fue primero porque el chat y los duelos dependen de ella. Ver [[DatabaseService]].
 
 Los IDs (SEG-1, BUG-2…) remiten a [[Informe de mejoras (2026-12-10)]], que explica el problema y la solución de cada uno.
 

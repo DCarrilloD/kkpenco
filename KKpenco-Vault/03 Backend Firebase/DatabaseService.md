@@ -1,57 +1,82 @@
 ---
 tags: [kkpenco, firebase, datos]
-aliases: [database_service.dart, Servicio de datos]
+aliases: [database_service.dart, Servicio de datos, Repositorios]
 ---
 # DatabaseService
 
-`lib/services/database_service.dart`: **2496 líneas**, el servicio de datos único. Cada método tiene una rama Firestore y una rama mock (ver [[Modo simulación (mock)]]). El constructor activa la persistencia offline y, en mock, carga los datos simulados de `SharedPreferences` una sola vez.
+`lib/services/database_service.dart` (~340 líneas) es la **fachada** de la capa de datos. Desde la Fase 7 (ARQ-1) cada dominio vive en su repositorio de `lib/repositories/`. Antes era un servicio único de ~2500 líneas.
+
+Cada dominio tiene tres archivos:
+- `X_repository.dart`: la interfaz (clase abstracta) y las funciones puras compartidas por las dos implementaciones (topes, cálculos, mensajes);
+- `firestore_X_repository.dart`: la implementación real;
+- `mock_X_repository.dart`: la simulada (ver [[Modo simulación (mock)]]).
+
+La fachada guarda una instancia estática de cada implementación y elige **en cada llamada**: `useMockData ? _mockX : _firestoreX`. Es así porque los tests cambian `useMockData` en caliente. Las dependencias entre repositorios entran por el constructor: por ejemplo, el chat recibe la economía de su mismo modo, y los duelos reciben la economía y el chat. Las pantallas siguen llamando a `DatabaseService()` sin saber nada de los repositorios.
+
+El constructor activa la persistencia offline de Firestore (una sola vez) y, en mock, carga los eventos y el chat simulados de `SharedPreferences`.
 
 ## Mapa de métodos
 
-| Área | Métodos |
+| Repositorio | Métodos |
 |---|---|
-| **Eventos** | `addEvent`, `deleteEvent`, `getEvents` (stream), `getAllEvents({limit})`, `getUserEvents`, `getEventsPaged` |
-| **Ranking** | `getRanking()`: stream de `users` ordenado por `poopCount` desc, límite 100 |
-| **Chat** | `getChatMessages({limit: 50})`, `sendChatMessage`, `deleteChatMessage`, `updateChallengeAttempts` (*sin uso*) |
-| **Reacciones** | `reactToMessage` (transacción) |
-| **Presencia** | `setTypingStatus`, `getTypingUsers` (snapshots + un tick cada 3 s) |
-| **Rachas** | `_updateUserStreaks`, `getUserStreaks` |
-| **Usuario** | `getUserData`, `isAdminUser`, `updateUserTitle`, `getSharedPreferences` |
-| **Push** | `saveFcmToken`, `clearFcmToken`, `getNotificationPrefs`, `updateNotificationPrefs`, `defaultNotifPrefs` |
-| **Zen / economía** | `getUserZenProfile`, `addKcoins`, `buySkin` (transacción), `buyPowerupTransaction`, `consumePowerup`, `equipSkin` |
-| **Logros** | `unlockAchievement`, `shareAchievementToChat`, stream estático `onAchievementUnlocked`, `_checkAndUnlockAchievements` (solo mock) |
-| **Duelos** | `getActiveDuels`, `sendDuelChallenge`, `acceptDuelChallenge`, `sendNudge`, `_updateActiveDuelsCount` |
-| **Cuenta** | `deleteAllUserData` (solo mock), `importBackupEvents`, `backfillMissingDisplayNames` |
-| **Whitelist** | `getAuthorizedEmails`, `authorizeEmail`, `revokeEmail` |
+| **`EventRepository`** | `addEvent`, `deleteEvent`, `getAllEvents({limit})`, `getUserEvents`, `getEventsPaged`, `getMonthlyStats`, `getRanking()` (stream de `users` por `poopCount` desc, límite 100), `getUserStreaks`, `importBackupEvents`, `backfillMissingDisplayNames` |
+| **`EconomyRepository`** | `getUserZenProfile`, `addKcoins`, `grantChatReward` (tope diario), `buySkin`, `buyPowerup`, `consumePowerup`, `equipSkin`, `unlockAchievement` |
+| **`ChatRepository`** | `getChatMessages({limit: 50})`, `sendChatMessage`, `deleteChatMessage`, `reactToMessage`, `setTypingStatus`, `getTypingUsers` |
+| **`DuelRepository`** | `getActiveDuels`, `sendDuelChallenge`, `acceptDuelChallenge`, `sendNudge`, `scoreNewEvent`, `revertEventPoint` |
+| **`AdminRepository`** | `isAdminUser`, `getAuthorizedEmails`, `authorizeEmail`, `revokeEmail`, `migratePrivacy` |
+| **`ProfileRepository`** | `getUserData`, `updateUserTitle`, `saveFcmToken`, `clearFcmToken`, `getNotificationPrefs`, `updateNotificationPrefs` |
+| **Solo en la fachada** | `getRecentGroupEvents` (caché), `invalidateGroupEventsCache`, `deleteAllUserData` (solo mock), `defaultNotifPrefs` |
+
+En la fachada, `buyPowerup` se llama `buyPowerupTransaction`, y `unlockAchievement` recibe además un `username` que no se usa.
+
+## Caché de eventos del grupo
+El mapa de calor y el panel de estadísticas comparten `getRecentGroupEvents()`, que devuelve los 2000 eventos más recientes y los guarda en memoria **10 minutos** (REN-3). Registrar, borrar o restaurar KKs propias la invalida al terminar, y cerrar sesión la vacía. Las KKs de los demás aparecen al caducar la caché o con el botón de refrescar.
 
 ## addEvent
 El corazón de la app. Con Firebase real:
-1. Genera el **ID antes del batch** (`_eventsRef.doc()`) para devolver el evento con su ID real. Sin esto, el botón de borrar de los primeros 5 minutos apuntaba a un doc que no existía (fix v2 1.2).
-2. Lee `users/{uid}` para obtener el `lastPoop` **previo**, las rachas, `achStats`, `achievements`, `duelsCompleted` y `kcoins`.
-3. Calcula:
+1. Genera el **ID antes del batch** (`_eventsRef.doc()`) para devolver el evento con su ID real: la UI lo necesita para el botón de borrar de los primeros 5 minutos.
+2. Redondea las coordenadas a ~1 km antes de guardarlas (SEG-4); los logros se calculan con lo guardado.
+3. Lee `users/{uid}` para obtener el `lastPoop` **previo**, las rachas, `achStats`, `achievements`, `duelsCompleted` y `kcoins`.
+4. Calcula:
    - la racha nueva con `KKEvent.calculateIncrementalStreak` (ver [[Rachas]]);
-   - los kcoins: 15 de base, +10 con GPS, +5 si la dificultad es ≥ 4 y +5 si las notas tienen más de 20 caracteres;
+   - los K$ con `KKEvent.kcoinsReward`: 15 de base, +10 con GPS, +5 si la dificultad es ≥ 4 y +5 si las notas tienen más de 20 caracteres;
    - `AchievementStats.fold(event)` y `evaluateUnlockedAchievements(...)` (ver [[Logros]]).
-4. Un **batch** con:
+5. Un **batch** con:
    - `events/{id}` ← el evento;
    - `users/{uid}` ← `poopCount +1`, `lastPoop`, las rachas, `kcoins +N`, `achStats` (mapa completo) y `achievements arrayUnion`;
-   - `monthly_stats/{YYYY-MM}` ← `count +1`, `estimatedWeight +peso` (merge).
-5. `waitForServerAck == false` (la app): hace el `commit` sin esperar (optimista), emite los logros enseguida y lanza `_updateActiveDuelsCount` en segundo plano.
-   `waitForServerAck == true` (el widget): espera el commit antes de seguir.
-6. Devuelve el `KKEvent` persistido.
+   - `users/{uid}/monthly_stats/{YYYY-MM}` ← `count +1`, `estimatedWeight +peso` (merge).
+6. Suma el punto de duelo con `DuelRepository.scoreNewEvent`.
+   - `waitForServerAck == false` (la app): hace el `commit` sin esperar (optimista) y suma el punto en segundo plano.
+   - `waitForServerAck == true` (el widget): espera el commit antes de seguir.
+7. Devuelve el `KKEvent` persistido.
 
 > [!note] Condición de carrera aceptada
 > `achStats` se sobrescribe entero, así que dos `addEvent` simultáneos del mismo usuario podrían perder un *fold*. `poopCount` y `kcoins` usan `increment` y no tienen ese problema. Para un grupo de amigos, el riesgo se considera aceptable.
 
 ## deleteEvent
-- En el cliente comprueba que eres el dueño (o admin) y que no han pasado **5 minutos**, salvo que seas admin. Las reglas vuelven a comprobarlo.
-- Batch: borrar el evento, `poopCount −1` y `monthly_stats −1/−peso`. Después recalcula la racha con `_updateUserStreaks`, que lee como mucho `currentStreak + 2` eventos.
-- ⚠️ **No revierte** `kcoins`, `achStats` ni los puntos de duelo. Ver [[Pendientes, riesgos y hallazgos]].
+- Comprueba con `ensureCanDeleteEvent` que eres el dueño y que no han pasado **5 minutos**, salvo que seas admin. Las reglas vuelven a comprobarlo.
+- Lee tu historial y recalcula sin esa KK todo lo que `addEvent` sumó (BUG-4, Fase 3).
+- En una **transacción**, si el evento sigue existiendo:
+  - lo borra;
+  - resta `poopCount` y los K$ que dio (sin bajar de 0);
+  - reescribe `achStats`, `lastPoop`, `currentStreak` y `maxStreak`;
+  - retira los logros que ya no se cumplen;
+  - resta el evento de `monthly_stats`.
+
+  Si el evento ya no existe (doble toque u otro dispositivo), no revierte nada dos veces: lanza un error que ve el usuario y no toca el duelo.
+- Al final quita el punto de duelo con `DuelRepository.revertEventPoint`.
 
 ## Otros detalles
-- **`sendChatMessage`**: si `userId == 'system'`, añade `senderUid`. Si es una imagen con una ruta local, la sube a `chat_images/{uid}/…` y sustituye la ruta por la URL. Recompensas: `share_poop` da +10 y el logro `socializer`; una imagen da +15, suma `photoCount` y a las 5 desbloquea `toilet_photo`.
-- **`reactToMessage`**: una transacción que alterna el uid en `reactions[emoji]` y suma `reactionsCount`. Añadir una reacción da +2 kcoins; a las 10, logro `critic`.
-- **`getTypingUsers`**: combina el snapshot con un `Timer.periodic(3 s)` para que un doc huérfano (alguien cerró la app escribiendo) desaparezca en ≤ 8 s.
+- **`sendChatMessage`**: si `userId == 'system'`, añade `senderUid` (las reglas exigen `senderUid == request.auth.uid`). Si es una imagen con una ruta local, la sube a `chat_images/{uid}/…` y sustituye la ruta por la URL. Compartir una KK da K$ y el logro `socializer`; una foto da K$, suma `photoCount` y a las 5 desbloquea `toilet_photo`.
+- **Tope diario de K$ del chat** (`grantChatReward`, PR 7.2):
+  - reacción: +2, hasta 10 al día;
+  - KK compartida: +10, hasta 3 al día;
+  - foto: +15, hasta 3 al día.
+
+  El contador vive en `users.chatRewards` (`{day, reaction, share, photo}`) y se actualiza en la misma transacción que los K$. Pasado el tope se usa el chat sin cobrar. El tope lo aplica el cliente, no las reglas.
+- **`reactToMessage`**: una transacción que alterna el uid en `reactions[emoji]` y suma `reactionsCount`. A las 10 reacciones, logro `critic`.
+- **`getTypingUsers`**: combina el snapshot con un `Timer.periodic(3 s)` para que un doc huérfano (alguien cerró la app escribiendo) desaparezca solo.
 - **`addKcoins`**: `increment` y, solo con importes positivos, comprueba el umbral de 500 para `caca_capitalist`. Hay una caché de sesión (`_capitalistDone`) para no releer el saldo en cada moneda de los minijuegos.
-- **`importBackupEvents`**: borra tus eventos (en trozos de 500), inserta los del backup **siempre con IDs nuevos**, recalcula `monthly_stats` y reconstruye `poopCount`, `lastPoop`, `achStats` y `currentStreak`.
-- **`_updateActiveDuelsCount`**: ver [[Ranking, duelos y empujones]].
+- **`importBackupEvents`**: la Cloud Function **`restoreBackup`** sustituye tus eventos por los de la copia, validando y acotando cada campo; lo hace en el servidor porque las reglas no dejan al cliente borrar eventos de más de 5 minutos. Con lo que la función guardó de verdad, el cliente recalcula `monthly_stats` y reconstruye `poopCount`, `lastPoop`, `achStats` y las rachas. Ver [[Cloud Functions]].
+- **Borrado de cuenta**: en producción lo hace la Cloud Function `deleteMyAccount`. `deleteAllUserData` solo existe para el modo simulación.
+- **Duelos**: ver [[Ranking, duelos y empujones]].

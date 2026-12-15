@@ -1,7 +1,8 @@
 import 'event.dart';
 
 /// Contadores agregados por usuario para evaluar logros sin descargar la
-/// colección `events` entera en cada guardado (mejora 2.1 de PLAN_MEJORAS.md).
+/// colección `events` entera en cada guardado (mejora 2.1 del plan v1; ver
+/// «Resumen y estado de los planes» en KKpenco-Vault).
 ///
 /// Se persiste como el mapa `achStats` dentro del documento del usuario y se
 /// actualiza de forma incremental con [fold] en el mismo `batch` del evento.
