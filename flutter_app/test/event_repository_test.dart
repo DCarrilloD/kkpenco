@@ -61,6 +61,9 @@ void main() {
         longitude: lon,
       );
 
+  // El mock usa el milisegundo como id: dos altas seguidas podrían repetirlo
+  Future<void> idDistinto() => Future<void>.delayed(const Duration(milliseconds: 2));
+
   Future<int> saldo() async => (await economia.getUserZenProfile(yo))['kcoins'] as int;
 
   Future<Map<String, dynamic>?> filaRanking(String uid) async {
@@ -120,20 +123,27 @@ void main() {
   });
 
   test('solo se borran KKs propias de los últimos 5 minutos, salvo el admin', () async {
-    final ajena = await eventos.addEvent(kk(userId: 'otro_uid'));
-    await expectLater(eventos.deleteEvent(ajena), throwsException);
+    Matcher fallaCon(String motivo) =>
+        throwsA(predicate((e) => e.toString().contains(motivo)));
 
+    final ajena = await eventos.addEvent(kk(userId: 'otro_uid'));
+    await expectLater(eventos.deleteEvent(ajena), fallaCon('No tienes permisos'));
+
+    await idDistinto();
     final antigua = await eventos.addEvent(kk(cuando: DateTime.now().subtract(const Duration(minutes: 6))));
-    await expectLater(eventos.deleteEvent(antigua), throwsException);
+    await expectLater(eventos.deleteEvent(antigua), fallaCon('primeros 5 minutos'));
 
     esAdmin = true;
     await eventos.deleteEvent(ajena);
     await eventos.deleteEvent(antigua);
-    expect(await eventos.getAllEvents(), isNot(contains(predicate<KKEvent>((e) => e.id == ajena.id))));
+    final quedan = (await eventos.getAllEvents()).map((e) => e.id);
+    expect(quedan, isNot(contains(ajena.id)));
+    expect(quedan, isNot(contains(antigua.id)));
   });
 
   test('el historial se pagina con el id del último evento como cursor', () async {
     for (var i = 0; i < 5; i++) {
+      await idDistinto();
       await eventos.addEvent(kk(cuando: DateTime.now().subtract(Duration(minutes: i))));
     }
 
