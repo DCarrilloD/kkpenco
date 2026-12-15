@@ -4,8 +4,8 @@ aliases: [Plan de desarrollo, Plan v3]
 ---
 # Plan de desarrollo (propuesto 2026-12-10)
 
-> [!success] Estado: **fases 0-7 hechas y mergeadas en `main`; sin desplegar**
-> Se aprobó el 2026-12-10 y cada fase entró por un PR con la CI en verde. Las decisiones D1-D4 se tomaron todas con la opción **a**. Lo que falta: desplegar en orden (ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]), probar en un dispositivo real y la Fase 8.
+> [!success] Estado: **fases 0-8 hechas; las 1-7, mergeadas en `main` y sin desplegar**
+> Se aprobó el 2026-12-10 y cada fase entró por un PR con la CI en verde. Las decisiones D1-D4 se tomaron todas con la opción **a**. Lo que falta: desplegar en orden (ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]) y probar en un dispositivo real.
 
 ## Estado de ejecución
 
@@ -19,7 +19,7 @@ aliases: [Plan de desarrollo, Plan v3]
 | 5 · Cuentas y funciones | #5 | 2026-12-14 | Reautenticación con Google (BUG-3), selectores de color y dificultad (BUG-8), `firebase_options` de `com.kkpenco.app` |
 | 6 · Rendimiento | #6 | 2026-12-14 | |
 | 7 · Arquitectura y limpieza | #7-#14 | 2026-12-14 y 2026-12-15 | 7.1 limpieza · 7.2 economía (+ tope diario del chat) · 7.3 chat · 7.4 duelos · 7.5 eventos · 7.6 admin/perfil, UI sin mock y `strict-casts` · 7.7 dependencias · 7.8 documentación |
-| 8 · Claude Code Game Studios | — | — | Pendiente; elegir entre las opciones a/b/c al empezar |
+| 8 · Claude Code Game Studios | Sin PR en la app (taller aparte) | 2026-12-15 | Hecha con la opción **a**: taller en `PROYECTOS/KKpenco-GameStudio`. Ver la sección de la Fase 8 |
 
 La Fase 7 dividió `DatabaseService` en un repositorio por dominio en este orden: Economía → Chat → Duelos → Eventos → Admin/Perfil. Economía fue primero porque el chat y los duelos dependen de ella. Ver [[DatabaseService]].
 
@@ -156,6 +156,22 @@ Petición del usuario (2026-12-10): incorporar el framework de `Skill/Claude-Cod
 - **c) Solo lo útil.** Copiar algunos agentes o skills (p. ej. `economy-designer`, `game-designer`, `/balance-check`, `/playtest-report`) a `.claude/` sin hooks ni `settings.json`.
 
 **Antes de activarlo:** revisar los 18 hooks y los 54 scripts, porque ejecutan bash en cada operación. Desactivar el chequeo de versiones (`updates.check=false`) si no se quiere que contacte con GitHub.
+
+> [!success] Hecha el 2026-12-15 con la opción a (taller aparte)
+> - **Dónde:** `G:\Backup_2026\Escritorio\PROYECTOS\KKpenco-GameStudio`, un clon de `Skill/Claude-Code-Game-Studios` (v1.3.0). El original de `Skill/` sigue igual. El remoto se llama `upstream` (no `origin`), para que un `git push` sin destino no apunte al repositorio del autor.
+> - **Revisión de seguridad:**
+>   - Los 15 hooks registrados (18 ficheros con los auxiliares) validan, avisan y escriben registros dentro del propio proyecto; `notify.sh` muestra una notificación de Windows.
+>   - Solo bloquean tres cosas: leer entero un documento de diseño de más de 40 KB, un commit con datos JSON inválidos y algunos fallos de assets.
+>   - Salen a internet solo `update-check.sh` (API de GitHub, ya desactivado) y `vendor-three.sh` (descarga three.js de un CDN, y solo si una skill lo pide para un prototipo 3D).
+>   - Los `rm` solo borran ficheros temporales propios.
+> - **Ajustes:** `updates.check: false` en `project.local.yaml`, local y fuera de git. `CLAUDE.local.md`, también local, pide respuestas en español y prohíbe el `git push`.
+> - **Contexto:** `references/kkpenco/README.md`, en el git local del taller (`27bb610`). Recoge los cuatro minijuegos, la economía de K$ (unos 20-40 K$ por minuto como referencia), los bonus por título y lo que un prototipo tiene que respetar para portarse a Flame. El framework excluye `references/` de sus análisis, así que sigue viendo el taller como un proyecto nuevo.
+> - **Comprobado en este Windows:**
+>   - Los 14 hooks registrados, todos menos el de notificaciones, terminan con código 0 cuando se les pasa una entrada de ejemplo.
+>   - Los hooks de ECC (GateGuard) son de usuario, así que también actúan en el taller, junto a los del framework.
+>   - No se creó la caché de versiones, así que no hubo petición a GitHub.
+>   - Requisitos: Python 3 y Git Bash están; `jq` no, y es opcional (los hooks usan `grep` en su lugar).
+> - **Para empezar:** abrir Claude Code en esa carpeta y escribir `/start`, que guía el arranque. Para probar una idea en el navegador ofrece `/prototype --path html`, y `/setup-engine web` configura un proyecto web completo. Lo que guste se porta a mano a `flutter_app/lib/screens/juanito_mode/` con su propio PR en este repo.
 
 ## Transversal · Validación en un dispositivo real
 Después de las fases 1, 3 y 5: la checklist E2E, los 5 widgets (4.4), los juegos y el plan B de Google (CAL-3).
