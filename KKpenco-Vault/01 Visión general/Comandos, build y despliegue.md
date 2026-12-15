@@ -9,10 +9,11 @@ aliases: [Comandos, Build, Despliegue, CI]
 flutter pub get                          # instalar dependencias
 flutter run -d windows                   # Windows → modo mock automático, sin Firebase
 flutter run                              # Android (dispositivo/emulador) → Firebase real
-flutter analyze                          # lint (flutter_lints 6)
-flutter test                             # 47 tests, todos en modo mock
+flutter analyze                          # lint (flutter_lints 6 + strict-casts/inference/raw-types)
+flutter test                             # 151 tests, todos en modo mock
 flutter test test/admin_logic_test.dart  # un solo fichero
 ```
+Los tests de reglas y de Cloud Functions van aparte, con los emuladores: ver [[Tests]].
 
 ## Release Android
 ```bash
@@ -22,6 +23,8 @@ flutter build appbundle --release        # AAB para Play Console
 - La versión sale de `pubspec.yaml` (`version: X.Y.Z+N`). Cada release lleva su propio commit, `chore(release): version …`.
 - En la raíz quedan los `.aab` subidos: `5.2.3+11`, `5.3.0+12` y `5.4.0+13`. Están ignorados por git.
 - **Firma:** `android/key.properties` + `android/app/kkpenco-key.jks`. Los dos están en `.gitignore` y solo existen en local. Ver [[Configuración Android y firma]].
+- **Compilar en local (Windows):** con el Java 17 del PATH; el `jbr` de Android Studio ya es JDK 25 y Gradle 8.14 no lo admite. Con el proyecto en `G:` y la caché de pub en `C:`, la compilación incremental de Kotlin falla («different roots»): usar `flutter build apk --release --android-project-arg=kotlin.incremental=false`. En la CI no pasa.
+- `flutter build windows` necesita el **Modo de desarrollador** de Windows (enlaces simbólicos de los plugins).
 - **Distribución:** Play Console, prueba interna. Play App Signing vuelve a firmar con la clave de Google, así que su SHA también tiene que estar registrada en Firebase para que funcione Google Sign-In.
 
 ## Firebase (desde `flutter_app/`)
@@ -29,20 +32,32 @@ flutter build appbundle --release        # AAB para Play Console
 firebase deploy --only firestore:rules      # reglas de Firestore
 firebase deploy --only firestore:indexes    # índices compuestos
 firebase deploy --only storage              # reglas de Storage
-cd functions && npm install && cd ..
+cd functions && npm ci && cd ..
 firebase deploy --only functions            # Cloud Functions (Node 22, us-central1)
 ```
+**Nunca** `firebase deploy` sin `--only`.
+
+### Despliegue pendiente de las fases 1-7 (en este orden)
+Al cerrar la Fase 7 **nada del plan está desplegado**: en producción siguen las reglas anteriores a las fases y solo cinco funciones (`deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated` y `onEventCreated`).
+1. Consola → Authentication → Settings: pasar a **Identity Platform**. Sin esto, falla el deploy de `checkWhitelist` (es una *blocking function*).
+2. `firebase deploy --only functions`: crea `restoreBackup`, `closeExpiredDuels`, `migratePrivacy` y `checkWhitelist`, y actualiza las demás.
+3. `firebase deploy --only firestore:rules`. Tiene que ir antes del APK nuevo: con las reglas viejas no se puede escribir `users/{uid}/private`, así que el registro fallaría y dejaría una cuenta de Auth sin documento.
+4. Publicar el APK nuevo. Va después de las Functions porque restaurar una copia llama a `restoreBackup`.
+5. Panel de admin → «Migrar datos privados». Volver a lanzarlo cuando todos hayan actualizado la app.
+6. **App Check**: registrar Play Integrity (con la SHA-256) en la app `com.kkpenco.app` y **no** exigirlo hasta que las métricas muestren tokens verificados desde el APK real: con un APK instalado a mano, Play Integrity puede fallar.
+7. `anonymous: false` de `firebase.json` solo se aplica con `firebase deploy --only auth`, o desactivándolo a mano en la consola.
+8. Restringir la API key por paquete y SHA-1 en Google Cloud (SEG-9, manual).
 
 > [!tip] Antes de desplegar, `git status`
 > Un `firebase init` sin commitear (2026-09-17) llegó a sobrescribir las reglas, los índices y `firebase.json`, y se restauró el 2026-12-10. Antes de un deploy, comprueba que esos ficheros no tienen cambios inesperados. Ver [[Pendientes, riesgos y hallazgos#✅ 1. Configuración de Firebase sobrescrita en el working tree (resuelto)]].
 
 ## CI: GitHub Actions (`.github/workflows/build.yml`)
-- Se lanza con `push` a `main` y con `workflow_dispatch`.
-- `ubuntu-latest`, Java 17 (Temurin), Flutter **3.44.4** stable con caché.
-- Pasos: `flutter pub get` → `flutter analyze --no-fatal-infos` → `flutter test` → `flutter build apk --release` → sube `app-release.apk` como artefacto.
+- Se lanza con `push` a `main`, con cada PR a `main` y con `workflow_dispatch`.
+- Trabajo **`build`**: `ubuntu-latest`, Java 17 (Temurin), Flutter **3.44.4** stable con caché. Pasos: `flutter pub get` → `flutter analyze --no-fatal-infos` → `flutter test --coverage` → cobertura mínima de `lib/` (`MIN_COVERAGE`) → `flutter build apk --release` → sube `app-release.apk` como artefacto.
+- Trabajo **«Tests de reglas y Cloud Functions (emulador)»**: Java 21 y Node 22. Ejecuta `rules_tests/` contra los emuladores de Firestore, Auth, Functions y Storage (proyecto `demo-kkpenco`).
 - Sin `key.properties`, la CI firma el APK con la clave *debug* (ver `build.gradle.kts`). Sirve para validar, no para publicar.
 
 ## Git
 - Remoto: `origin` en GitHub (`kkpenco`). Rama principal: `main`.
-- Queda la rama `fase5-deps` (local y remota), ya mergeada: se puede borrar.
+- Cada fase del plan entra por un PR desde su rama (`faseN/...`), con la CI en verde. Quedan ramas viejas ya mergeadas (`fase1/arreglos-rapidos`, `fase3/integridad-datos`, `fase4/seguridad`, `fase5/cuentas`) que se pueden borrar.
 - `git` avisa de *dubious ownership* porque el disco `G:` viene de otro usuario de Windows. Para leer sin tocar la config global: `git -c safe.directory=<ruta> …`. Para dejarlo arreglado: `git config --global --add safe.directory G:/Backup_2026/Escritorio/PROYECTOS/KKpenco`.

@@ -21,9 +21,9 @@ Vocabulario propio del proyecto (en código, en la UI o en los planes).
 | **Título** | `rewardTitle` de un logro. Se equipa en el perfil y da un bonus en el Modo Juanito. | [[Logros]], [[Modo Juanito]] |
 | **Modo Juanito / Zen** | Pantalla de "sesión en el trono": cronómetro, música, tienda y minijuegos. | [[Modo Juanito]] |
 | **Señor del Trono** | Quien domina una zona del mapa (logro `conqueror`). | [[Mapa de calor y conquista mundial]] |
-| **Modo simulación / mock** | Capa de datos en memoria, sin Firebase (`useMockData = true`). Se usa en Windows y en los tests. | [[Modo simulación (mock)]] |
+| **Modo simulación / mock** | Capa de datos simulada, sin Firebase (`useMockData = true`): los `Mock*Repository`, en memoria y `SharedPreferences`. Se usa en Windows y en los tests. | [[Modo simulación (mock)]] |
 | **achStats** | Mapa de contadores agregados en `users/{uid}` para evaluar logros sin releer los eventos. | [[Logros]], [[DatabaseService]] |
 | **Express, La Mojona, El Vigía, El Podio, El Trono** | Los 5 widgets de escritorio de Android. | [[Widgets de escritorio]] |
-| **Whitelist / lista blanca** | Colección `authorized_emails`. Hoy es decorativa: el registro no la consulta. | [[Panel de administración y whitelist]] |
+| **Whitelist / lista blanca** | Colección `authorized_emails`, que gestiona el admin. La aplica en el servidor la función `checkWhitelist` (Fase 4): sin estar en la lista no se puede crear cuenta. | [[Panel de administración y whitelist]] |
 | **Isolate de background** | Proceso Dart que lanza un widget al tocarlo, sin abrir la app (`interactiveCallback`). | [[Widgets de escritorio]] |
 | **Plan v1 / v2** | Auditorías del 2026-07-03 y del 2026-07-07, con sus fases de mejora. | [[Resumen y estado de los planes]] |
