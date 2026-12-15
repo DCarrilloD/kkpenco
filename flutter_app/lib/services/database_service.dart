@@ -204,10 +204,6 @@ class DatabaseService {
 
   Stream<Map<String, String>> getTypingUsers() => _chat.getTypingUsers();
 
-  Future<SharedPreferences> getSharedPreferences() async {
-    return await SharedPreferences.getInstance();
-  }
-
   // --- PERFIL: título, notificaciones push y tokens FCM (ProfileRepository) ---
 
   static final ProfileRepository _firestoreProfile = FirestoreProfileRepository();
@@ -235,10 +231,6 @@ class DatabaseService {
 
   Future<void> updateNotificationPrefs(String userId, Map<String, bool> prefs) =>
       _profile.updateNotificationPrefs(userId, prefs);
-
-  Future<void> updateMockUserTitle(String userId, String? title) async {
-    _mockEvents.setRankingTitle(userId, title);
-  }
 
   // --- ECONOMÍA: K$, tienda del Modo Juanito y logros (EconomyRepository) ---
 
@@ -305,8 +297,8 @@ class DatabaseService {
   Future<void> sendNudge(String targetUid, String targetUsername, int streak) =>
       _duels.sendNudge(targetUid, targetUsername, streak);
 
-  // SOLO modo simulación. En producción el borrado completo lo hace la Cloud
-  // Function `deleteMyAccount` (vía AuthService.deleteMyAccountRemote): el
+  // SOLO modo simulación (lo llama AuthService.deleteMyAccountRemote). En
+  // producción el borrado completo lo hace la Cloud Function `deleteMyAccount`: el
   // antiguo batch de cliente era imposible con las reglas actuales (el dueño
   // no puede borrar su doc de `users` ni eventos de más de 5 minutos, y
   // tocaba colecciones sin reglas), así que fallaba SIEMPRE.

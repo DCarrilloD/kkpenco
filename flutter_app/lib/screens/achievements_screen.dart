@@ -35,29 +35,15 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     });
 
     try {
-      if (useMockData) {
-        // Cargar desde SharedPreferences en modo simulación
-        final prefs = await _dbService.getSharedPreferences();
-        final unlocked = prefs.getStringList('unlocked_achievements_${user.uid}') ?? ['first_poop']; // first_poop desbloqueado por defecto en mock
-        final title = prefs.getString('equipped_title_${user.uid}');
+      final userData = await _dbService.getUserData(user.uid);
+      final List<dynamic> achievements = userData['achievements'] ?? [];
+      final title = userData['equippedTitle'] as String?;
 
-        if (!mounted) return;
-        setState(() {
-          _unlockedIds = unlocked;
-          _equippedTitle = title;
-        });
-      } else {
-        // Firestore real
-        final userData = await _dbService.getUserData(user.uid);
-        final List<dynamic> achievements = userData['achievements'] ?? [];
-        final title = userData['equippedTitle'] as String?;
-
-        if (!mounted) return;
-        setState(() {
-          _unlockedIds = achievements.map((e) => e.toString()).toList();
-          _equippedTitle = title;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _unlockedIds = achievements.map((e) => e.toString()).toList();
+        _equippedTitle = title;
+      });
     } catch (e) {
       debugPrint('Error al cargar logros: $e');
     } finally {
@@ -79,19 +65,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     });
 
     try {
-      if (useMockData) {
-        final prefs = await _dbService.getSharedPreferences();
-        if (title != null) {
-          await prefs.setString('equipped_title_${user.uid}', title);
-        } else {
-          await prefs.remove('equipped_title_${user.uid}');
-        }
-        
-        // Actualizar en _mockRankings
-        await _dbService.updateMockUserTitle(user.uid, title);
-      } else {
-        await _dbService.updateUserTitle(user.uid, title);
-      }
+      await _dbService.updateUserTitle(user.uid, title);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

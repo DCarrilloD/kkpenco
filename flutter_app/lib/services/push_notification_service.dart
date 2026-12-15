@@ -28,7 +28,9 @@ class PushNotificationService {
   factory PushNotificationService() => _instance;
   PushNotificationService._internal();
 
-  final FirebaseMessaging _firebaseMessaging = FirebaseMessaging.instance;
+  // Getter y no campo: en el modo simulado (Windows) no hay Firebase y
+  // FirebaseMessaging.instance lanzaría ya al crear el servicio.
+  FirebaseMessaging get _firebaseMessaging => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;

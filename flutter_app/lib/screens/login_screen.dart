@@ -268,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   // Acceso con Google (oculto en modo simulación: Windows no
                   // soporta google_sign_in y en mock no hay Firebase)
-                  if (!useMockData) ...[
+                  if (_authService.supportsGoogleSignIn) ...[
                     Row(
                       children: [
                         Expanded(child: Divider(color: Colors.grey[850])),

@@ -138,7 +138,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final isSupported = await _localAuth.isDeviceSupported();
         bool authenticated = false;
 
-        if (useMockData || (!canCheck && !isSupported)) {
+        if (_authService.simulatesBiometrics || (!canCheck && !isSupported)) {
           // Fallback en Windows/Simulador
           if (mounted) {
             authenticated = await showDialog<bool>(
@@ -677,7 +677,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       barrierDismissible: false,
       builder: (context) => _DeleteAccountDialog(
         authService: _authService,
-        dbService: _dbService,
       ),
     );
 
@@ -695,7 +694,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_biometricsEnabled) {
       try {
         bool authenticated = false;
-        if (useMockData) {
+        if (_authService.simulatesBiometrics) {
           authenticated = await showDialog<bool>(
             context: context,
             builder: (context) => const BiometricSimulationDialog(
@@ -1459,11 +1458,9 @@ class _DangerZone extends StatelessWidget {
 
 class _DeleteAccountDialog extends StatefulWidget {
   final AuthService authService;
-  final DatabaseService dbService;
 
   const _DeleteAccountDialog({
     required this.authService,
-    required this.dbService,
   });
 
   @override
@@ -1500,22 +1497,16 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       final user = widget.authService.currentUser;
       if (user == null) throw Exception("Usuario no identificado");
 
-      if (useMockData) {
-        await widget.authService.reauthenticate(password);
-        await widget.dbService.deleteAllUserData(user.uid);
-        await widget.authService.deleteAccount(password);
-      } else {
-        // Primero confirmar la identidad: con Google, cerrar el selector es
-        // habitual y no debe dejar el móvil sin pushes (BUG-3)
-        await widget.authService.reauthenticate(password);
-        // Este dispositivo deja de ser destinatario de pushes
-        await PushNotificationService().unregisterDeviceForUser(user.uid);
-        unregisteredUid = user.uid;
-        // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
-        // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
-        // con las reglas de Firestore y fallaba siempre.
-        await widget.authService.deleteMyAccountRemote();
-      }
+      // Primero confirmar la identidad: con Google, cerrar el selector es
+      // habitual y no debe dejar el móvil sin pushes (BUG-3)
+      await widget.authService.reauthenticate(password);
+      // Este dispositivo deja de ser destinatario de pushes
+      await PushNotificationService().unregisterDeviceForUser(user.uid);
+      unregisteredUid = user.uid;
+      // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
+      // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
+      // con las reglas de Firestore y fallaba siempre.
+      await widget.authService.deleteMyAccountRemote();
 
       if (mounted) {
         Navigator.pop(context, true);

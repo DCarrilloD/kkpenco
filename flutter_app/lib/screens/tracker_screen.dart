@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,6 +12,7 @@ import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
+import '../services/location_service.dart';
 import '../services/widget_data_service.dart';
 import '../widgets/responsive_layout.dart';
 import 'juanito_mode_screen.dart';
@@ -32,6 +32,7 @@ class TrackerScreen extends StatefulWidget {
 class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserver {
   final _dbService = DatabaseService();
   final _authService = AuthService();
+  final _location = LocationService();
   final _notesController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
@@ -256,21 +257,8 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   // que la cachea el SO (coste cero, no enciende el GPS). No muestra snackbars
   // ni pide permiso: si no hay permiso o posición previa, simplemente no fija nada.
   Future<void> _getLastKnownLocation() async {
-    if (useMockData) {
-      // En simulación fijamos unas coordenadas de ejemplo, sin snackbar.
-      setState(() {
-        _latitude = 40.4115 + (DateTime.now().millisecond % 100) * 0.0001;
-        _longitude = -3.7122 - (DateTime.now().second % 60) * 0.0001;
-      });
-      return;
-    }
     try {
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-      final last = await Geolocator.getLastKnownPosition();
+      final last = await _location.lastKnown();
       if (last != null && mounted) {
         setState(() {
           _latitude = last.latitude;
@@ -287,17 +275,8 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   // conservan las coordenadas ya fijadas (última conocida del arranque).
   Future<void> _refreshFreshLocation() async {
     try {
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 5),
-        ),
-      );
+      final pos = await _location.fresh();
+      if (pos == null) return;
       _latitude = pos.latitude;
       _longitude = pos.longitude;
     } catch (e) {
@@ -313,52 +292,9 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     try {
       HapticFeedback.lightImpact();
 
-      if (useMockData) {
-        // Simular obtención de coordenadas (ej: Madrid Río)
-        await Future<void>.delayed(const Duration(milliseconds: 1000));
-        if (!mounted) return;
-        setState(() {
-          _latitude = 40.4115 + (DateTime.now().millisecond % 100) * 0.0001;
-          _longitude = -3.7122 - (DateTime.now().second % 60) * 0.0001;
-        });
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('📍 Ubicación simulada con éxito (Madrid Río)'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-        return;
-      }
-
       try {
-        // Verificar si el servicio está activo
-        bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-        if (!serviceEnabled) {
-          throw Exception('Los servicios de ubicación GPS están desactivados.');
-        }
-
-        // Verificar y solicitar permisos
-        LocationPermission permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
-          if (permission == LocationPermission.denied) {
-            throw Exception('Permisos de ubicación denegados.');
-          }
-        }
-
-        if (permission == LocationPermission.deniedForever) {
-          throw Exception('Permisos de ubicación denegados permanentemente en ajustes.');
-        }
-
-        // Obtener posición actual con timeout de 6 segundos
-        final position = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
-          ),
-        );
+        // En el modo simulado, una posición de ejemplo (Madrid Río)
+        final position = await _location.current();
 
         if (!mounted) return;
         setState(() {
@@ -444,7 +380,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     try {
       // Con autolocalización activa, la posición fresca se pide aquí (no en cada
       // arranque): es el momento en que la ubicación importa de verdad.
-      if (_autoGeolocate && !useMockData) {
+      if (_autoGeolocate) {
         await _refreshFreshLocation();
       }
 
