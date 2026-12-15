@@ -127,6 +127,35 @@ void main() {
     expect((await visibles()).single['challengerCount'], 5);
   });
 
+  test('también puede ganar el retado; un tercero no suma', () async {
+    await retarYAceptar();
+    await duelos.scoreNewEvent('otro_uid');
+    await duelos.scoreNewEvent(rival);
+    await duelos.revertEventPoint(KKEvent(
+      id: 'kk_rival',
+      userId: rival,
+      timestamp: DateTime.now(),
+      duration: 60,
+      consistency: Consistency.normal,
+      color: PoopColor.cafe,
+      location: LocationTag.casa,
+      difficulty: 3,
+      estimatedWeight: 150,
+    ));
+    expect((await visibles()).single['challengedCount'], 0);
+
+    for (var i = 0; i < duelTargetScore; i++) {
+      await duelos.scoreNewEvent(rival);
+    }
+
+    final duelo = (await visibles()).single;
+    expect(duelo['status'], 'finished');
+    expect([duelo['challengerCount'], duelo['challengedCount']], [0, 5]);
+    expect(await logros(rival), contains('duelist'));
+    expect(await logros(yo), isNot(contains('duelist')));
+    expect((await ultimoMensaje()).content, contains('¡El ganador es: Rival! con un marcador de 0 a 5'));
+  });
+
   test('al vencer el plazo se cierra sin sumar el punto; si empatan no hay duelist', () async {
     await retarYAceptar();
     await duelos.scoreNewEvent(yo);
