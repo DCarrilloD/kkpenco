@@ -20,7 +20,7 @@ class AuthService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   // Email y tokens FCM, que solo lee el dueño (mismo doc que
-  // DatabaseService.privateDataRef)
+  // FirestoreProfileRepository._privateDataRef)
   DocumentReference<Map<String, dynamic>> _privateRef(String uid) =>
       _db.collection('users').doc(uid).collection('private').doc('data');
 

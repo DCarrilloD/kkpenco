@@ -1,38 +1,36 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart'; // Para leer useMockData
 import '../models/app_user.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../models/monthly_stat.dart';
+import '../repositories/admin_repository.dart';
 import '../repositories/chat_repository.dart';
 import '../repositories/duel_repository.dart';
 import '../repositories/economy_repository.dart';
 import '../repositories/event_repository.dart';
+import '../repositories/firestore_admin_repository.dart';
 import '../repositories/firestore_chat_repository.dart';
 import '../repositories/firestore_duel_repository.dart';
 import '../repositories/firestore_economy_repository.dart';
 import '../repositories/firestore_event_repository.dart';
+import '../repositories/firestore_profile_repository.dart';
+import '../repositories/mock_admin_repository.dart';
 import '../repositories/mock_chat_repository.dart';
 import '../repositories/mock_duel_repository.dart';
 import '../repositories/mock_economy_repository.dart';
 import '../repositories/mock_event_repository.dart';
+import '../repositories/mock_profile_repository.dart';
+import '../repositories/profile_repository.dart';
 
 /// Fachada de datos: cada dominio vive en su repositorio (lib/repositories/)
 /// y aquí se elige, en cada llamada, la implementación de Firestore o la
 /// simulada según `useMockData`.
 class DatabaseService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
-
-  // Lista blanca Mock
-  static final List<Map<String, dynamic>> _mockAuthorizedEmails = [
-    {'email': 'admin@kkpenco.com', 'role': 'admin', 'registered': true},
-    {'email': 'amigo@kkpenco.com', 'role': 'user', 'registered': false},
-  ];
-  static final _authorizedEmailsStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
 
   static bool _mockDataLoaded = false;
 
@@ -105,22 +103,24 @@ class DatabaseService {
   Future<int> backfillMissingDisplayNames(String uid, String correctName) =>
       _events.backfillMissingDisplayNames(uid, correctName);
 
-  // Verificar si un usuario tiene el rol admin en Firestore o en la sesión simulada
-  Future<bool> isAdminUser(String? uid) async {
-    if (uid == null) return false;
-    if (useMockData) {
-      final email = AuthService().currentUser?.email ?? '';
-      return email.contains('admin') || uid == 'mock_uid';
-    }
-    try {
-      final doc = await _db.collection('users').doc(uid).get();
-      if (!doc.exists) return false;
-      final data = doc.data();
-      return data?['role'] == 'admin';
-    } catch (_) {
-      return false;
-    }
-  }
+  // --- ADMIN: rol, lista blanca y migración de privacidad (AdminRepository) ---
+
+  static final AdminRepository _firestoreAdmin = FirestoreAdminRepository();
+  static final AdminRepository _mockAdmin =
+      MockAdminRepository(currentUserEmail: () => AuthService().currentUser?.email);
+
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  AdminRepository get _admin => useMockData ? _mockAdmin : _firestoreAdmin;
+
+  Future<bool> isAdminUser(String? uid) => _admin.isAdminUser(uid);
+
+  Stream<List<Map<String, dynamic>>> getAuthorizedEmails() => _admin.getAuthorizedEmails();
+
+  Future<void> authorizeEmail(String email, String role) => _admin.authorizeEmail(email, role);
+
+  Future<void> revokeEmail(String email) => _admin.revokeEmail(email);
+
+  Future<Map<String, int>> migratePrivacy() => _admin.migratePrivacy();
 
   // REN-3: el heatmap y el panel de estadísticas comparten una caché en
   // memoria de los eventos recientes del grupo. Antes cada apertura leía
@@ -208,106 +208,33 @@ class DatabaseService {
     return await SharedPreferences.getInstance();
   }
 
-  Future<Map<String, dynamic>> getUserData(String userId) async {
-    if (useMockData) {
-      final prefs = await SharedPreferences.getInstance();
-      final title = prefs.getString('equipped_title_$userId');
-      final achievements = prefs.getStringList('unlocked_achievements_$userId') ?? ['first_poop'];
-      return {
-        'equippedTitle': title,
-        'achievements': achievements,
-      };
-    }
-    final doc = await _db.collection('users').doc(userId).get();
-    return doc.data() ?? {};
-  }
+  // --- PERFIL: título, notificaciones push y tokens FCM (ProfileRepository) ---
 
-  // --- NOTIFICACIONES PUSH (token FCM y preferencias) ---
+  static final ProfileRepository _firestoreProfile = FirestoreProfileRepository();
+  static final ProfileRepository _mockProfile = MockProfileRepository(
+    onTitleChanged: (uid, title) => _mockEvents.setRankingTitle(uid, title),
+  );
 
-  // Preferencias por defecto: eventos activados (aviso base), duelos activados,
-  // chat desactivado (opt-in desde el menú de Perfil). Las Cloud Functions usan
-  // exactamente estos mismos defaults al decidir a quién enviar.
-  static const Map<String, bool> defaultNotifPrefs = {
-    'events': true,
-    'duels': true,
-    'chat': false,
-  };
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  ProfileRepository get _profile => useMockData ? _mockProfile : _firestoreProfile;
 
-  // Datos que solo lee el dueño (SEG-4): email y tokens FCM. El doc de
-  // `users` lo lee todo el grupo; las Cloud Functions leen este con el Admin
-  // SDK.
-  DocumentReference<Map<String, dynamic>> privateDataRef(String userId) =>
-      _db.collection('users').doc(userId).collection('private').doc('data');
+  static const Map<String, bool> defaultNotifPrefs = defaultNotificationPrefs;
 
-  // Añade el token FCM del dispositivo a la lista del usuario: con un token
-  // por cuenta (BUG-12) las push solo llegaban al último móvil registrado.
-  // [replaces] es el token anterior de este mismo dispositivo (renovación).
-  Future<void> saveFcmToken(String userId, String token, {String? replaces}) async {
-    if (useMockData) return;
-    final ref = privateDataRef(userId);
-    if (replaces != null && replaces != token) {
-      await ref.set({
-        'fcmTokens': FieldValue.arrayRemove([replaces]),
-      }, SetOptions(merge: true));
-    }
-    await ref.set({
-      'fcmTokens': FieldValue.arrayUnion([token]),
-    }, SetOptions(merge: true));
-  }
+  Future<Map<String, dynamic>> getUserData(String userId) => _profile.getUserData(userId);
 
-  // Quita el token de este dispositivo (al cerrar sesión): sin esto el móvil
-  // seguiría recibiendo los avisos de la cuenta antigua.
-  Future<void> clearFcmToken(String userId, String token) async {
-    if (useMockData) return;
-    try {
-      // update y no set: tras borrar la cuenta no debe recrear el doc
-      await privateDataRef(userId).update({
-        'fcmTokens': FieldValue.arrayRemove([token]),
-      });
-    } catch (e) {
-      // Cuenta recién borrada (el doc ya no existe): nada que limpiar.
-      debugPrint('Error al borrar el token FCM: $e');
-    }
-  }
+  Future<void> updateUserTitle(String userId, String? title) =>
+      _profile.updateUserTitle(userId, title);
 
-  // Lee las preferencias de notificación, rellenando los que falten con los
-  // defaults.
-  Future<Map<String, bool>> getNotificationPrefs(String userId) async {
-    if (useMockData) {
-      final prefs = await SharedPreferences.getInstance();
-      return {
-        for (final e in defaultNotifPrefs.entries)
-          e.key: prefs.getBool('notif_${e.key}_$userId') ?? e.value,
-      };
-    }
-    final doc = await _db.collection('users').doc(userId).get();
-    final raw = (doc.data()?['notifPrefs'] as Map<String, dynamic>?) ?? {};
-    return {
-      for (final e in defaultNotifPrefs.entries)
-        e.key: raw[e.key] as bool? ?? e.value,
-    };
-  }
+  Future<void> saveFcmToken(String userId, String token, {String? replaces}) =>
+      _profile.saveFcmToken(userId, token, replaces: replaces);
 
-  // Guarda las preferencias de notificación del usuario.
-  Future<void> updateNotificationPrefs(
-      String userId, Map<String, bool> prefs) async {
-    if (useMockData) {
-      final sp = await SharedPreferences.getInstance();
-      for (final e in prefs.entries) {
-        await sp.setBool('notif_${e.key}_$userId', e.value);
-      }
-      return;
-    }
-    await _db.collection('users').doc(userId).set({
-      'notifPrefs': prefs,
-    }, SetOptions(merge: true));
-  }
+  Future<void> clearFcmToken(String userId, String token) => _profile.clearFcmToken(userId, token);
 
-  Future<void> updateUserTitle(String userId, String? title) async {
-    await _db.collection('users').doc(userId).set({
-      'equippedTitle': title,
-    }, SetOptions(merge: true));
-  }
+  Future<Map<String, bool>> getNotificationPrefs(String userId) =>
+      _profile.getNotificationPrefs(userId);
+
+  Future<void> updateNotificationPrefs(String userId, Map<String, bool> prefs) =>
+      _profile.updateNotificationPrefs(userId, prefs);
 
   Future<void> updateMockUserTitle(String userId, String? title) async {
     _mockEvents.setRankingTitle(userId, title);
@@ -410,98 +337,5 @@ class DatabaseService {
     await prefs.remove('equipped_title_$uid');
     await prefs.remove('chat_rewards_$uid');
     _mockEvents.save();
-  }
-
-  // --- GESTIÓN DE LISTA BLANCA (WHITELIST) ---
-  
-  // Obtener flujo de la lista blanca de correos autorizados
-  Stream<List<Map<String, dynamic>>> getAuthorizedEmails() {
-    if (useMockData) {
-      Future.microtask(() => _authorizedEmailsStreamController.add(List.from(_mockAuthorizedEmails)));
-      return _authorizedEmailsStreamController.stream;
-    }
-    return _db
-        .collection('authorized_emails')
-        .orderBy('addedAt', descending: true)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
-              return {
-                'email': doc.id,
-                'role': data['role'] ?? 'user',
-                'registered': data['registered'] ?? false,
-                'addedAt': data['addedAt'] != null
-                    ? (data['addedAt'] as Timestamp).toDate()
-                    : null,
-              };
-            }).toList());
-  }
-
-  // Autorizar un nuevo email en la lista blanca
-  Future<void> authorizeEmail(String email, String role) async {
-    final cleanEmail = email.trim().toLowerCase();
-    if (cleanEmail.isEmpty) throw Exception("El correo electrónico no puede estar vacío.");
-
-    if (useMockData) {
-      // Verificar si ya existe
-      if (_mockAuthorizedEmails.any((e) => e['email'] == cleanEmail)) {
-        throw Exception("Este correo ya está en la lista blanca.");
-      }
-      _mockAuthorizedEmails.add({
-        'email': cleanEmail,
-        'role': role,
-        'registered': false,
-        'addedAt': DateTime.now(),
-      });
-      _authorizedEmailsStreamController.add(List.from(_mockAuthorizedEmails));
-      return;
-    }
-
-    final docRef = _db.collection('authorized_emails').doc(cleanEmail);
-    final doc = await docRef.get();
-    if (doc.exists) {
-      throw Exception("Este correo ya está en la lista blanca.");
-    }
-
-    await docRef.set({
-      'role': role,
-      'registered': false,
-      'addedAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  // Revocar acceso a un email de la lista blanca (eliminarlo)
-  Future<void> revokeEmail(String email) async {
-    final cleanEmail = email.trim().toLowerCase();
-
-    if (useMockData) {
-      _mockAuthorizedEmails.removeWhere((e) => e['email'] == cleanEmail);
-      _authorizedEmailsStreamController.add(List.from(_mockAuthorizedEmails));
-      return;
-    }
-
-    await _db.collection('authorized_emails').doc(cleanEmail).delete();
-  }
-
-  /// Migración de la Fase 4 (solo admin): pasa el email y el token FCM de
-  /// todos a su doc privado y redondea a ~1 km las coordenadas antiguas.
-  /// Devuelve cuántos usuarios, eventos y mensajes cambió, y los fallos.
-  Future<Map<String, int>> migratePrivacy() async {
-    if (useMockData) {
-      // En el mock ya se guardan redondeadas y no hay doc público con email
-      return {'users': 0, 'events': 0, 'chat': 0, 'failed': 0};
-    }
-    try {
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('migratePrivacy')
-          .call<Object?>();
-      final data = (result.data as Map?) ?? const {};
-      return {
-        for (final key in ['users', 'events', 'chat', 'failed'])
-          key: (data[key] as num?)?.toInt() ?? 0,
-      };
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'No se pudo completar la migración.');
-    }
   }
 }
