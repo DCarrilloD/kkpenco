@@ -1,8 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kkpenco/services/widget_data_service.dart';
 
-/// Pruebas de las decisiones puras del widget de escritorio (PLAN_WIDGET 1.2
-/// y D2): guardia anti-doble-toque y armado en dos toques de «La Mojona».
+/// Pruebas de las decisiones puras del widget de escritorio (1.2 y D2 del plan
+/// del widget, en KKpenco-Vault): guardia anti-doble-toque y armado en dos
+/// toques de «La Mojona».
 void main() {
   group('shouldIgnoreQuickTap (anti-doble-toque)', () {
     test('sin registro previo no bloquea', () {

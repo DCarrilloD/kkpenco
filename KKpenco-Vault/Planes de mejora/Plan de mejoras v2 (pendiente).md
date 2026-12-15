@@ -8,7 +8,10 @@ aliases: [Plan v2, PLAN_MEJORAS_2]
 
 ---
 
-## [ ] 2.3 Registro abierto a cualquiera; la whitelist es decorativa 🟠 (privacidad)
+## [x] 2.3 Registro abierto a cualquiera; la whitelist es decorativa 🟠 (privacidad)
+> [!success] Hecho en la Fase 4 del [[Plan de desarrollo (propuesto 2026-12-10)]] (SEG-1, sin desplegar)
+> La función `checkWhitelist` (*blocking function* `beforeUserCreated`) rechaza en el servidor cualquier registro cuyo email no esté en `authorized_emails`. Lo de abajo es el análisis original.
+
 - **Estado:** **pospuesto a propósito** al elegir qué implementar el 2026-07-07.
 - **Dónde:**
   - `auth_service.dart`, en `signUp`: el chequeo de la whitelist está desactivado (lo explica el comentario de las líneas 84-89);

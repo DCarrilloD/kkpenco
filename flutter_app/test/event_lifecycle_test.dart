@@ -4,7 +4,8 @@ import 'package:kkpenco/services/auth_service.dart';
 import 'package:kkpenco/services/database_service.dart';
 import 'package:kkpenco/models/event.dart';
 
-/// Pruebas de regresión de PLAN_MEJORAS_2.md:
+/// Pruebas de regresión del plan v2 (ver «Resumen y estado de los planes» en
+/// KKpenco-Vault):
 /// - 1.2: addEvent devuelve el evento persistido con su ID real, de modo que
 ///   borrar una KK recién registrada (ventana de 5 minutos) funciona y los
 ///   contadores del ranking quedan cuadrados.
