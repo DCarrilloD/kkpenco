@@ -4,7 +4,7 @@ aliases: [Flame, Minijuegos, FlameGameHost]
 ---
 # Arquitectura de los minijuegos
 
-Los cuatro minijuegos usan **Flame 1.37** con el *Flame Component System*. La migración desde la implementación anterior (CustomPainter + Timer) está **terminada**.
+Los cuatro minijuegos usan **Flame 1.38** (subió desde 1.37 en la Fase 7.7, pendiente de probar en un móvil) con el *Flame Component System*. La migración desde la implementación anterior (CustomPainter + Timer) está **terminada**.
 
 ## Capas
 ```mermaid
@@ -30,8 +30,7 @@ flowchart TB
 ### Comunicación entre Flutter y Flame
 Va por **callbacks tipados en el constructor del juego**: `onGameOver(score)` (o `(score, coins)` en Toilet Jump), `onScoreChanged`, `onAddKcoins`, `onLivesChanged`, `onFeverChanged(isFever, progreso)`, `onWaveChanged`… La interfaz común (pausa, fin) la dibuja `FlameGameHost` en Flutter.
 
-> [!note] Discrepancia con `CLAUDE.md`
-> `CLAUDE.md` dice que la comunicación va por `GameWidget.overlays`. El código **no usa `overlays`**: usa callbacks y el host.
+No se usa `GameWidget.overlays`: todo va por callbacks y el host. (`CLAUDE.md` decía lo contrario hasta la Fase 7.8.)
 
 ### Componentes
 Cada entidad es un `PositionComponent` con `HasGameReference<XGame>` y `CollisionCallbacks`. El juego usa `HasCollisionDetection` y el gesto que necesite (`PanDetector`, `TapCallbacks`, `HorizontalDragDetector`).
@@ -47,10 +46,13 @@ Cada entidad es un `PositionComponent` con `HasGameReference<XGame>` y `Collisio
 | 4.6 | Texturas sin `dispose` | Limpieza centralizada con `SpriteCache.clear` |
 | 4.8 | Animaciones con `DateTime.now()` en el render | Tiempo acumulado con `dt` |
 | — | `FloatingTextComponent` maquetaba el texto en cada frame | Se rasteriza una vez y se desvanece con alpha (`wobble:` para Invaders) |
+| REN-4 (Fase 6) | `Random()` y `Paint` nuevos por enemigo, láser, partícula y frame en Flappy e Invaders | Un `Random` por juego, `Paint` estáticos o creados una vez, valores fijos precalculados con la misma semilla, y degradados y `Path` reutilizados (`9541a04`) |
 
-**No se hizo** el *pooling* opcional de láseres y partículas: `_disableAndPool()` sigue siendo `removeFromParent()`.
+**No se hizo** el *pooling* opcional de láseres y partículas: `_disableAndPool()` sigue siendo `removeFromParent()`. Solo se hará si un perfilado lo pide.
+
+`test/flame_render_smoke_test.dart` pinta varios frames seguidos de los componentes que tocó la Fase 6.
 
 > [!todo] Pendiente
-> Validar FPS y batería de los 4 juegos en un **Android real**. En Windows (mock) solo se comprobó que compila y que pasan los tests. Ver [[Plan de mejoras v2 (pendiente)]].
+> Validar FPS y batería de los 4 juegos en un **Android real**, ya con Flame 1.38. En Windows (mock) solo se comprobó que compila y que pasan los tests. Ver [[Plan de mejoras v2 (pendiente)]].
 
 Juegos: [[Caca Catch]] · [[Flappy Poop]] · [[Toilet Jump]] · [[Poop Invaders]].

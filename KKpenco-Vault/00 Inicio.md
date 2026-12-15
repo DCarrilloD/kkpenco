@@ -8,10 +8,10 @@ aliases: [Home, Índice, Mapa del vault]
 > **KKpenco** es una app social y humorística para registrar deposiciones ("KKs") dentro de un grupo de amigos. Tiene tracker con cronómetro, ranking, rachas, duelos 1v1, chat, 64 logros, una economía de monedas ("Kakadólares") y cuatro minijuegos. Está hecha con **Flutter + Firebase** y la interfaz está en español.
 
 - **Versión en `pubspec.yaml`:** `5.4.4+17` · **Rama:** `main` · **Estado:** fases 0-7 del plan mergeadas, sin desplegar (ver [[Resumen y estado de los planes]])
-- **Vault generado:** 2026-12-10, a partir de una revisión completa del código. **Puesto al día en el PR 7.8** (al cerrar la Fase 7): visión general, arquitectura, [[DatabaseService]], [[AuthService]], tests y estado.
+- **Vault generado:** 2026-12-10, a partir de una revisión completa del código. **Puesto al día** al cerrar la Fase 7: la visión general, la arquitectura, [[DatabaseService]], [[AuthService]], los tests y el estado en el PR 7.8, y el resto de notas (backend, funcionalidades, Modo Juanito y Android) en el PR siguiente (2026-12-15). Ante la duda, manda el código.
 
-> [!warning] Notas sin repasar
-> Las notas de `04 Funcionalidades`, `05 Modo Juanito` y `06 Android`, y en `03 Backend Firebase` las de [[Cloud Functions]], [[Modelo de datos Firestore]], [[Notificaciones push]] y [[Reglas de seguridad]], no se han repasado desde el 2026-12-10. Las fases 1-6 cambiaron cosas que describen: funciones nuevas, datos privados en `users/{uid}/private/data`, push a varios dispositivos, reglas más estrictas, economía, duelos y widgets. Ante la duda, manda el código; el resumen de cada fase está en [[Resumen y estado de los planes]].
+> [!warning] Lo que dicen las notas no está en producción
+> Las notas describen el código de `main`. Las reglas, las Cloud Functions nuevas y la lista blanca **siguen sin desplegar**: ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 - Para empezar, lee [[Qué es KKpenco]] → [[Arquitectura general]] → [[Modo simulación (mock)]].
 
 ## 🗺️ Mapa
@@ -32,7 +32,7 @@ aliases: [Home, Índice, Mapa del vault]
 - [[AuthService]]: login, Google Sign-In y gestión de la cuenta
 - [[DatabaseService]]: la fachada de datos y sus repositorios por dominio
 - [[Reglas de seguridad]]: Firestore y Storage
-- [[Cloud Functions]]: push en servidor y borrado de cuenta
+- [[Cloud Functions]]: push, borrado de cuenta, copias, duelos caducados, lista blanca y migración
 - [[Notificaciones push]]: FCM de cliente a servidor
 
 ### 4 · Funcionalidades

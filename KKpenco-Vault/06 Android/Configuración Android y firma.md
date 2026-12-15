@@ -7,7 +7,10 @@ aliases: [Firma, SHA, applicationId, Play Store]
 ## Identidad
 - **`applicationId` / `namespace`:** `com.kkpenco.app`
 - `minSdk`, `compileSdk` y `targetSdk` son los valores por defecto de Flutter (`flutter.*`). `versionCode` y `versionName` salen de `pubspec.yaml`.
-- Java/Kotlin **17**. Gradle 8.14.
+- Java/Kotlin **17**. Gradle 8.14, Android Gradle Plugin 8.11.1 y Kotlin 2.3.20.
+- Kotlin 2.3 ya no admite `kotlinOptions.jvmTarget`: `app/build.gradle.kts` usa el bloque `kotlin { compilerOptions { jvmTarget = JVM_17 } }`, como la plantilla de Flutter 3.44 (Fase 7.7). Kotlin subió de 2.2 porque el BoM 35 de Firebase trae metadatos de Kotlin 2.4.
+- Plugins de Gradle: `google-services` 4.6.0 y `firebase-crashlytics` 3.0.8 (Crashlytics, Fase 2).
+- Build local en Windows: hace falta el JDK 17 (el `jbr` de Android Studio es JDK 25 y Gradle 8.14 no lo admite) y `flutter build apk --release --android-project-arg=kotlin.incremental=false`, porque el proyecto (disco G:) y la caché de pub (disco C:) están en raíces distintas. Ver [[Comandos, build y despliegue]].
 - `MainActivity` con `launchMode="singleTop"`, necesario para los deep links de los widgets mientras la app está abierta.
 
 ## Permisos (`AndroidManifest.xml`)

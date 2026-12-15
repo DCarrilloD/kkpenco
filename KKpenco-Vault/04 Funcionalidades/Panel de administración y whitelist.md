@@ -4,7 +4,7 @@ aliases: [Admin, Whitelist, Lista blanca, AdminPanelScreen]
 ---
 # Panel de administración y whitelist
 
-`lib/screens/admin_panel_screen.dart` (424 líneas). Solo aparece en el [[Perfil y gestión de cuenta]] si `isAdminUser(uid)` es `true`.
+`lib/screens/admin_panel_screen.dart` (~470 líneas). Los datos van por `AdminRepository` (Fase 7.6). Solo aparece en el [[Perfil y gestión de cuenta]] si `isAdminUser(uid)` es `true`.
 
 ## Cómo ser admin
 En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro ni el usuario pueden ponérselo: las [[Reglas de seguridad]] lo impiden.
@@ -18,15 +18,20 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 | Borrar docs de `users` | reglas |
 | Exportar el CSV con **todas** las KKs del grupo | Perfil |
 | Gestionar la lista blanca | Este panel |
+| Lanzar la migración de privacidad (`migratePrivacy`) | Este panel: botón «Migrar datos privados (una vez)» |
 
 ## Lista blanca (`authorized_emails`)
 - Stream ordenado por `addedAt` desc, con `email` (el ID del doc), `role` y `registered`.
 - **Autorizar**: email + rol (`user`/`admin`). Rechaza duplicados.
-- **Revocar**: borra el doc (con confirmación).
+- **Revocar**: borra el doc (con confirmación). No borra la cuenta si ya existe: solo impide registrarse a quien aún no lo hizo.
+- La columna `registered` la marca la Function `checkWhitelist` cuando ese email crea su cuenta.
 
-> [!success] Ya no es decorativa (Fase 4, `a98d08b`; sin desplegar)
-> La función `checkWhitelist` (*blocking function* `beforeUserCreated`) rechaza en el servidor los registros cuyo email no está en `authorized_emails`, y marca `registered: true` en la lista. El resto de esta nota no se ha repasado desde el 2026-12-10.
+## Migración de privacidad (Fase 4)
+El botón **«Migrar datos privados (una vez)»** llama a la Cloud Function `migratePrivacy`. Se lanza una vez después de desplegar: mueve el email y el token FCM de cada perfil a `private/data` y redondea las coordenadas antiguas a ~1 km. Muestra cuántos perfiles, KKs y mensajes migró; si hubo fallos, pide repetirla. Ver [[Cloud Functions]].
 
-> [!warning] Así era antes de la Fase 4
-> `signUp` **no consulta** la lista blanca: el chequeo se desactivó y nunca se volvió a activar. Cualquiera con el APK puede registrarse (más fácil aún con Google Sign-In) y **leer todo**: KKs, chat, fotos y perfiles. El panel da una sensación de control que no existe.
-> Es el ítem **2.3** del plan v2, **pospuesto a propósito**. La solución recomendada es una *blocking function* `beforeUserCreated`. Ver [[Plan de mejoras v2 (pendiente)]].
+> [!success] La lista blanca se aplica en el servidor (SEG-1, Fase 4, `a98d08b`)
+> La Function `checkWhitelist` (*blocking function* `beforeUserCreated`) rechaza los registros, por email o con Google, cuyo email no está en `authorized_emails`. La app muestra «Tu correo no está en la lista de invitados de KKpenco. Pide al administrador que te añada.». Las cuentas que ya existían no pasan por ahí.
+>
+> **Sin desplegar**: hasta entonces, cualquiera con el APK puede registrarse y leer KKs, chat, fotos y perfiles. Para desplegarla hay que pasar antes el proyecto a **Identity Platform**. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
+>
+> Antes de la Fase 4, `signUp` no consultaba la lista (el chequeo se desactivó y nunca volvió) y el panel daba una sensación de control que no existía. Era el ítem **2.3** del [[Plan de mejoras v2 (pendiente)]].

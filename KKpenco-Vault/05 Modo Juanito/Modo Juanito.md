@@ -4,7 +4,7 @@ aliases: [Juanito, Modo Zen, JuanitoModeScreen]
 ---
 # Modo Juanito
 
-`lib/screens/juanito_mode_screen.dart` (1454 líneas). Es la "sesión en el trono": un modo Zen con cronómetro, música, una tienda y **cuatro minijuegos**. Se abre con el botón **"Modo Juanito"** del [[Tracker]].
+`lib/screens/juanito_mode_screen.dart` (~1470 líneas). Es la "sesión en el trono": un modo Zen con cronómetro, música, una tienda y **cuatro minijuegos**. Se abre con el botón **"Modo Juanito"** del [[Tracker]].
 
 ## Flujo
 ```mermaid
@@ -32,8 +32,9 @@ flowchart LR
 
 ## Al empezar una partida
 1. Se aplican la skin equipada y los power-ups.
-2. `_consumeOneTimePowerups` gasta los de un solo uso que ese juego aprovecha: `shield` en Caca Catch, Flappy e Invaders; `spring` en Toilet Jump; `magnet` y `life` en Caca Catch.
-3. Los Kakadólares que da el juego llegan por `onAddKcoins` → `DatabaseService.addKcoins`. Con el bonus de la categoría Rachas, ×1.25 redondeado hacia arriba.
+2. `_consumeOneTimePowerups` gasta los de un solo uso que ese juego aprovecha: `shield` en Caca Catch, Flappy y Toilet Jump; `spring` en Toilet Jump; `magnet` y `life` en Caca Catch. Durante la sesión siguen activos para los reintentos.
+3. Los Kakadólares que da el juego llegan por `onAddKcoins` y se **acumulan en memoria** (`_pendingKcoins`). Al salir de la partida se guardan con **una sola** llamada a `DatabaseService.addKcoins` (REN-2, Fase 1): antes era una escritura por moneda, y cada una refrescaba el ranking de todo el grupo. Si falla, se reintentan en el siguiente volcado.
+4. El bonus de la categoría Rachas (+25 %) se aplica **al total** con `Achievement.kcoinsWithBuff` (Fase 7.2). Antes se redondeaba hacia arriba moneda a moneda, así que +1 pasaba a +2.
 
 ## Bonus por título equipado
 El título equipado (el `rewardTitle` de un logro) da un bonus según su **categoría** (`Achievement.getCategoryByTitle` + `getBuffDescription`):
