@@ -6,15 +6,19 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart'; // Para leer useMockData
+import '../models/app_user.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
 import '../models/achievement_stats.dart';
 import '../models/monthly_stat.dart';
 import '../repositories/chat_repository.dart';
+import '../repositories/duel_repository.dart';
 import '../repositories/economy_repository.dart';
 import '../repositories/firestore_chat_repository.dart';
+import '../repositories/firestore_duel_repository.dart';
 import '../repositories/firestore_economy_repository.dart';
 import '../repositories/mock_chat_repository.dart';
+import '../repositories/mock_duel_repository.dart';
 import '../repositories/mock_economy_repository.dart';
 
 // Estructura para paginación
@@ -74,9 +78,6 @@ class DatabaseService {
   ];
 
   static final _rankingStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
-  
-  static final List<Map<String, dynamic>> _mockDuels = [];
-  static final _duelsStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
 
   // Lista blanca Mock
   static final List<Map<String, dynamic>> _mockAuthorizedEmails = [
@@ -245,7 +246,7 @@ class DatabaseService {
       await addKcoins(event.userId, kcoinsReward);
 
       await _updateUserStreaks(event.userId, event.displayName);
-      await _updateActiveDuelsCount(event.userId);
+      await _duels.scoreNewEvent(event.userId);
       await _checkAndUnlockAchievements(event);
       _saveMockData();
       return newMockEvent;
@@ -346,7 +347,7 @@ class DatabaseService {
     // Lógica secundaria: solo el recuento de duelos activos (consulta la
     // colección `duels`). Los logros ya van resueltos en el batch.
     Future<void> runSecondaryLogic() async {
-      await _updateActiveDuelsCount(event.userId);
+      await _duels.scoreNewEvent(event.userId);
     }
 
     if (waitForServerAck) {
@@ -441,7 +442,7 @@ class DatabaseService {
         withoutEvent: withoutEvent,
         currentStreak: rankUser?['currentStreak'] as int? ?? 0,
         maxStreak: storedMax,
-        duelsCompleted: prefs.getInt('duels_completed_${event.userId}') ?? 0,
+        duelsCompleted: await _mockDuels.completedDuels(event.userId),
         kcoins: kcoins,
       );
       if (revoke.isNotEmpty) {
@@ -457,7 +458,7 @@ class DatabaseService {
       _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
       _rankingStreamController.add(List.from(_mockRankings));
 
-      await _revertDuelPoint(deleted);
+      await _duels.revertEventPoint(deleted);
       await _saveMockData();
       return;
     }
@@ -527,7 +528,7 @@ class DatabaseService {
       throw Exception('Este registro aún no se ha sincronizado o ya se borró. '
           'Inténtalo de nuevo en unos segundos.');
     }
-    await _revertDuelPoint(deleted);
+    await _duels.revertEventPoint(deleted);
   }
 
   /// K$ que se devuelven al borrar [event]: solo si es reciente (la ventana
@@ -582,55 +583,6 @@ class DatabaseService {
   static int _maxStreakAfterDelete(int stored, List<KKEvent> withEvent, List<KKEvent> withoutEvent) {
     if (stored > KKEvent.calculateMaxStreak(withEvent)) return stored;
     return KKEvent.calculateMaxStreak(withoutEvent);
-  }
-
-  /// ¿Sumó un evento de [eventTime] punto en un duelo activo entre [start] y [end]?
-  static bool _duelCountedEvent(DateTime? start, DateTime? end, DateTime eventTime) =>
-      (start == null || !eventTime.isBefore(start)) &&
-      (end == null || eventTime.isBefore(end));
-
-  /// BUG-4: quita el punto que [event] sumó en los duelos ACTIVOS del autor.
-  /// Si la KK cerró el duelo no se reabre (ya se avisó del resultado).
-  Future<void> _revertDuelPoint(KKEvent event) async {
-    try {
-      if (useMockData) {
-        for (final d in _mockDuels) {
-          if (d['status'] != 'active' || !(d['participants'] as List).contains(event.userId)) continue;
-          if (!_duelCountedEvent(d['startDate'] as DateTime?, d['endDate'] as DateTime?, event.timestamp)) continue;
-          final field = d['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
-          final count = d[field] as int? ?? 0;
-          if (count > 0) d[field] = count - 1;
-        }
-        _duelsStreamController.add(List.from(_mockDuels));
-        return;
-      }
-
-      final query = await _db
-          .collection('duels')
-          .where('status', isEqualTo: 'active')
-          .where('participants', arrayContains: event.userId)
-          .get();
-      for (final doc in query.docs) {
-        // Un fallo en un duelo no impide retirar el punto de los demás
-        try {
-          await _db.runTransaction<void>((tx) async {
-            final data = (await tx.get(doc.reference)).data();
-            if (data == null || data['status'] != 'active') return;
-            if (!_duelCountedEvent((data['startDate'] as Timestamp?)?.toDate(),
-                (data['endDate'] as Timestamp?)?.toDate(), event.timestamp)) {
-              return;
-            }
-            final field = data['challengerId'] == event.userId ? 'challengerCount' : 'challengedCount';
-            final count = data[field] as int? ?? 0;
-            if (count > 0) tx.update(doc.reference, {field: count - 1});
-          });
-        } catch (e) {
-          debugPrint('Error al retirar el punto del duelo ${doc.id}: $e');
-        }
-      }
-    } catch (e) {
-      debugPrint('Error al retirar el punto de duelo: $e');
-    }
   }
 
   // Obtener todos los eventos del grupo (SOLO para la exportación CSV de
@@ -1100,362 +1052,35 @@ class DatabaseService {
   Future<void> unlockAchievement(String userId, String achievementId, String? username) =>
       _economy.unlockAchievement(userId, achievementId);
 
-  // --- DUELOS 1v1 y NUDGES ---
+  // --- DUELOS 1v1 y EMPUJONES: en DuelRepository ---
 
-  // Un duelo terminado se sigue mostrando (como resultado) durante estas horas
-  // y después desaparece del banner.
-  static const int _finishedDuelVisibleHours = 48;
+  static final DuelRepository _firestoreDuels = FirestoreDuelRepository(
+    economy: _firestoreEconomy,
+    chat: _firestoreChat,
+    currentUser: _currentUser,
+  );
+  static final MockDuelRepository _mockDuels = MockDuelRepository(
+    economy: _mockEconomy,
+    chat: _mockChat,
+    currentUser: _currentUser,
+  );
 
-  // ¿Debe aparecer el duelo en el banner? Pendientes y activos siempre; los
-  // terminados solo como tarjeta de resultado durante un tiempo limitado (los
-  // duelos 'finished' sin finishedAt son históricos y se ocultan).
-  static bool _isDuelVisible(Map<String, dynamic> duel) {
-    if (duel['status'] != 'finished') return true;
-    final finishedAt = duel['finishedAt'];
-    return finishedAt is DateTime &&
-        DateTime.now().difference(finishedAt).inHours < _finishedDuelVisibleHours;
-  }
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  DuelRepository get _duels => useMockData ? _mockDuels : _firestoreDuels;
 
-  // Obtener flujo de duelos del usuario actual (en curso + resultados recientes)
-  Stream<List<Map<String, dynamic>>> getActiveDuels(String userId) {
-    if (useMockData) {
-      Future.microtask(() => _duelsStreamController.add(List.from(_mockDuels)));
-      return _duelsStreamController.stream.map(
-        (duels) => duels.where(_isDuelVisible).toList(),
-      );
-    }
-    return _db
-        .collection('duels')
-        .where('participants', arrayContains: userId)
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((doc) {
-              final data = doc.data();
-              return {
-                'id': doc.id,
-                ...data,
-                'startDate': (data['startDate'] as Timestamp?)?.toDate(),
-                'endDate': (data['endDate'] as Timestamp?)?.toDate(),
-                'finishedAt': (data['finishedAt'] as Timestamp?)?.toDate(),
-              };
-            })
-            .where(_isDuelVisible)
-            .toList());
-  }
+  static AppUser? _currentUser() => AuthService().currentUser;
 
-  // Enviar un desafío de duelo 1v1
-  Future<void> sendDuelChallenge(String targetUid, String targetUsername) async {
-    final user = AuthService().currentUser;
-    if (user == null) return;
-    final challengerName = user.displayName;
+  // Duelos del usuario actual (en curso + resultados recientes)
+  Stream<List<Map<String, dynamic>>> getActiveDuels(String userId) =>
+      _duels.getActiveDuels(userId);
 
-    if (useMockData) {
-      final newDuel = {
-        'id': 'duel_${DateTime.now().millisecondsSinceEpoch}',
-        'challengerId': user.uid,
-        'challengerName': challengerName,
-        'challengedId': targetUid,
-        'challengedName': targetUsername,
-        'startDate': DateTime.now(),
-        'endDate': DateTime.now().add(const Duration(days: 7)),
-        'challengerCount': 0,
-        'challengedCount': 0,
-        'status': 'pending',
-        'participants': [user.uid, targetUid],
-      };
-      _mockDuels.add(newDuel);
-      _duelsStreamController.add(List.from(_mockDuels));
+  Future<void> sendDuelChallenge(String targetUid, String targetUsername) =>
+      _duels.sendDuelChallenge(targetUid, targetUsername);
 
-      await sendChatMessage(ChatMessage(
-        id: '',
-        userId: 'system',
-        displayName: 'Desafío ⚔️',
-        content: '¡$challengerName ha desafiado a $targetUsername a un duelo de cacas de 7 días! 💩🔥',
-        timestamp: DateTime.now(),
-        type: 'system',
-      ));
-      return;
-    }
+  Future<void> acceptDuelChallenge(String duelId) => _duels.acceptDuelChallenge(duelId);
 
-    final duelRef = _db.collection('duels').doc();
-    await duelRef.set({
-      'challengerId': user.uid,
-      'challengerName': challengerName,
-      'challengedId': targetUid,
-      'challengedName': targetUsername,
-      'startDate': FieldValue.serverTimestamp(),
-      'endDate': Timestamp.fromDate(DateTime.now().add(const Duration(days: 7))),
-      'challengerCount': 0,
-      'challengedCount': 0,
-      'status': 'pending',
-      'participants': [user.uid, targetUid],
-    });
-
-    await sendChatMessage(ChatMessage(
-      id: '',
-      userId: 'system',
-      displayName: 'Desafío ⚔️',
-      content: '¡$challengerName ha desafiado a $targetUsername a un duelo de cacas de 7 días! 💩🔥',
-      timestamp: DateTime.now(),
-      type: 'system',
-    ));
-  }
-
-  // Aceptar un desafío de duelo 1v1
-  Future<void> acceptDuelChallenge(String duelId) async {
-    if (useMockData) {
-      for (var d in _mockDuels) {
-        if (d['id'] == duelId) {
-          d['status'] = 'active';
-          d['startDate'] = DateTime.now();
-          d['endDate'] = DateTime.now().add(const Duration(days: 7));
-          
-          _duelsStreamController.add(List.from(_mockDuels));
-
-          await sendChatMessage(ChatMessage(
-            id: '',
-            userId: 'system',
-            displayName: 'Duelo Activo ⚔️',
-            content: '¡El duelo entre ${d['challengerName']} y ${d['challengedName']} ha comenzado! Que gane el más regular. 💩🏁',
-            timestamp: DateTime.now(),
-            type: 'system',
-          ));
-          break;
-        }
-      }
-      return;
-    }
-
-    final duelRef = _db.collection('duels').doc(duelId);
-    final snap = await duelRef.get();
-    if (!snap.exists) return;
-    final data = snap.data();
-    if (data == null) return;
-
-    await duelRef.update({
-      'status': 'active',
-      'startDate': FieldValue.serverTimestamp(),
-      'endDate': Timestamp.fromDate(DateTime.now().add(const Duration(days: 7))),
-    });
-
-    await sendChatMessage(ChatMessage(
-      id: '',
-      userId: 'system',
-      displayName: 'Duelo Activo ⚔️',
-      content: '¡El duelo entre ${data['challengerName']} y ${data['challengedName']} ha comenzado! Que gane el más regular. 💩🏁',
-      timestamp: DateTime.now(),
-      type: 'system',
-    ));
-  }
-
-  // Enviar un empujón de racha (Nudge)
-  Future<void> sendNudge(String targetUid, String targetUsername, int streak) async {
-    final user = AuthService().currentUser;
-    if (user == null) return;
-    final challengerName = user.displayName;
-
-    await sendChatMessage(ChatMessage(
-      id: '',
-      userId: 'system',
-      displayName: 'Empujón ⚡',
-      content: '¡$challengerName le ha dado un empujón a $targetUsername para que no pierda su racha de $streak días! 💩🏃‍♂️💨',
-      timestamp: DateTime.now(),
-      type: 'system',
-    ));
-
-    if (useMockData) {
-      final prefs = await SharedPreferences.getInstance();
-      final countKey = 'nudge_count_${user.uid}';
-      final count = (prefs.getInt(countKey) ?? 0) + 1;
-      await prefs.setInt(countKey, count);
-      if (count >= 10) {
-        await unlockAchievement(user.uid, 'nudge_master', challengerName);
-      }
-    } else {
-      final userRef = _db.collection('users').doc(user.uid);
-      await userRef.set({
-        'nudgeCount': FieldValue.increment(1),
-      }, SetOptions(merge: true));
-      final userSnap = await userRef.get();
-      final count = userSnap.data()?['nudgeCount'] as int? ?? 0;
-      if (count >= 10) {
-        await unlockAchievement(user.uid, 'nudge_master', challengerName);
-      }
-    }
-  }
-
-  // Regla de fin de duelo, IDÉNTICA en mock y Firebase: gana el primero en
-  // llegar a 5 puntos o, si nadie llega, el que vaya por delante al vencer
-  // endDate (antes mock terminaba a 5 y Firebase solo por fecha, y en
-  // producción un 5-0 seguía "en curso" durante días).
-  static const int duelTargetScore = 5;
-
-  Future<void> _updateActiveDuelsCount(String userId) async {
-    try {
-      if (useMockData) {
-        final now = DateTime.now();
-        for (var d in _mockDuels) {
-          if (d['status'] == 'active' && d['participants'].contains(userId)) {
-            final endDate = d['endDate'];
-            final expired = endDate is DateTime && endDate.isBefore(now);
-
-            // El punto del evento actual solo cuenta si el duelo sigue vivo
-            if (!expired) {
-              if (d['challengerId'] == userId) {
-                d['challengerCount'] = (d['challengerCount'] as int) + 1;
-              } else if (d['challengedId'] == userId) {
-                d['challengedCount'] = (d['challengedCount'] as int) + 1;
-              }
-            }
-
-            final chCount = d['challengerCount'] as int;
-            final cdCount = d['challengedCount'] as int;
-            if (expired || chCount >= duelTargetScore || cdCount >= duelTargetScore) {
-              d['status'] = 'finished';
-              d['finishedAt'] = DateTime.now();
-
-              String winnerName = 'Empate';
-              String? winnerId;
-              if (chCount > cdCount) {
-                winnerId = d['challengerId'];
-                winnerName = d['challengerName'];
-              } else if (cdCount > chCount) {
-                winnerId = d['challengedId'];
-                winnerName = d['challengedName'];
-              }
-
-              if (winnerId != null) {
-                await unlockAchievement(winnerId, 'duelist', winnerName);
-              }
-
-              // Incrementar contador de duelos completados
-              final prefs = await SharedPreferences.getInstance();
-              for (var pId in d['participants']) {
-                final key = 'duels_completed_$pId';
-                final count = (prefs.getInt(key) ?? 0) + 1;
-                await prefs.setInt(key, count);
-                if (count >= 5) {
-                  final pName = pId == d['challengerId'] ? d['challengerName'] : d['challengedName'];
-                  await unlockAchievement(pId, 'duel_master', pName);
-                }
-              }
-
-              await sendChatMessage(ChatMessage(
-                id: '',
-                userId: 'system',
-                displayName: 'Duelo Finalizado 🏆',
-                content: 'El duelo entre ${d['challengerName']} y ${d['challengedName']} ha terminado. ¡El ganador es: $winnerName! con un marcador de $chCount a $cdCount 💩',
-                timestamp: DateTime.now(),
-                type: 'system',
-              ));
-            }
-          }
-        }
-        _duelsStreamController.add(List.from(_mockDuels));
-        return;
-      }
-
-      final now = DateTime.now();
-      final query = await _db
-          .collection('duels')
-          .where('status', isEqualTo: 'active')
-          .where('participants', arrayContains: userId)
-          .get();
-
-      // BUG-5: cada duelo se puntúa y se cierra en una transacción que vuelve
-      // a leer el estado. Si los dos participantes registran a la vez, solo
-      // uno lo cierra (y solo se cuenta un duelo completado por cabeza).
-      for (final doc in query.docs) {
-        final Map<String, dynamic>? result;
-        try {
-          result = await _db.runTransaction<Map<String, dynamic>?>((tx) async {
-            final data = (await tx.get(doc.reference)).data();
-            if (data == null || data['status'] != 'active') return null;
-
-            final endDate = (data['endDate'] as Timestamp?)?.toDate();
-            final expired = endDate != null && endDate.isBefore(now);
-
-            int chCount = data['challengerCount'] as int? ?? 0;
-            int cdCount = data['challengedCount'] as int? ?? 0;
-
-            // El punto del evento actual solo cuenta si el duelo sigue vivo
-            if (!expired) {
-              if (data['challengerId'] == userId) {
-                chCount++;
-              } else if (data['challengedId'] == userId) {
-                cdCount++;
-              }
-            }
-
-            final finished =
-                expired || chCount >= duelTargetScore || cdCount >= duelTargetScore;
-            tx.update(doc.reference, {
-              'challengerCount': chCount,
-              'challengedCount': cdCount,
-              if (finished) 'status': 'finished',
-              if (finished) 'finishedAt': Timestamp.now(),
-            });
-            if (!finished) return null;
-
-            for (final uid in [data['challengerId'], data['challengedId']]) {
-              tx.set(_db.collection('users').doc(uid as String),
-                  {'duelsCompleted': FieldValue.increment(1)}, SetOptions(merge: true));
-            }
-            return {...data, 'challengerCount': chCount, 'challengedCount': cdCount};
-          });
-        } on FirebaseException catch (e) {
-          // Sin conexión la transacción no puede ejecutarse. Se encola el punto
-          // con un incremento, que se sincroniza al recuperar la red; si con él
-          // se llega a la meta, lo cerrará el siguiente registro de cualquiera
-          // de los dos (o, al vencer el plazo, la tarea diaria closeExpiredDuels).
-          final data = doc.data();
-          final endDate = (data['endDate'] as Timestamp?)?.toDate();
-          final field = data['challengerId'] == userId ? 'challengerCount' : 'challengedCount';
-          if (e.code == 'unavailable' && (endDate == null || endDate.isAfter(now))) {
-            unawaited(doc.reference
-                .update({field: FieldValue.increment(1)})
-                .catchError((Object e) => debugPrint('Punto de duelo en cola fallido: $e')));
-          } else {
-            debugPrint('Error al puntuar el duelo ${doc.id}: $e');
-          }
-          continue;
-        }
-
-        // Avisos solo para quien cerró el duelo de verdad
-        if (result == null) continue;
-        final chCount = result['challengerCount'] as int;
-        final cdCount = result['challengedCount'] as int;
-        final chName = result['challengerName'] as String;
-        final cdName = result['challengedName'] as String;
-
-        String winnerName = 'Empate';
-        String? winnerId;
-        if (chCount > cdCount) {
-          winnerName = chName;
-          winnerId = result['challengerId'] as String;
-        } else if (cdCount > chCount) {
-          winnerName = cdName;
-          winnerId = result['challengedId'] as String;
-        }
-
-        if (winnerId != null) {
-          await unlockAchievement(winnerId, 'duelist', winnerName);
-        }
-
-        await sendChatMessage(ChatMessage(
-          id: '',
-          userId: 'system',
-          displayName: 'Duelo Finalizado 🏆',
-          content: 'El duelo entre $chName y $cdName ha terminado. ¡El ganador es: $winnerName! con un marcador de $chCount a $cdCount 💩',
-          timestamp: DateTime.now(),
-          type: 'system',
-        ));
-      }
-
-    } catch (e) {
-      debugPrint('Error al actualizar contadores de duelos: $e');
-    }
-  }
+  Future<void> sendNudge(String targetUid, String targetUsername, int streak) =>
+      _duels.sendNudge(targetUid, targetUsername, streak);
 
   // SOLO modo simulación: mismos umbrales que addEvent en Firestore
   // (evaluateUnlockedAchievements), con los contadores recalculados desde los
@@ -1480,7 +1105,7 @@ class DatabaseService {
         stats: stats,
         currentStreak: streaks['currentStreak'] ?? 0,
         maxStreak: streaks['maxStreak'] ?? 0,
-        duelsCompleted: prefs.getInt('duels_completed_$userId') ?? 0,
+        duelsCompleted: await _mockDuels.completedDuels(userId),
         kcoins: prefs.getInt('zen_kcoins_$userId') ?? 50,
       );
       for (final id in unlocked) {
