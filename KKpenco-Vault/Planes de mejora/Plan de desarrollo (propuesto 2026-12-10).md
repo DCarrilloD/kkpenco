@@ -158,7 +158,7 @@ Petición del usuario (2026-12-10): incorporar el framework de `Skill/Claude-Cod
 **Antes de activarlo:** revisar los 18 hooks y los 54 scripts, porque ejecutan bash en cada operación. Desactivar el chequeo de versiones (`updates.check=false`) si no se quiere que contacte con GitHub.
 
 > [!success] Hecha el 2026-12-15 con la opción a (taller aparte)
-> - **Dónde:** `G:\Backup_2026\Escritorio\PROYECTOS\KKpenco-GameStudio`, un clon de `Skill/Claude-Code-Game-Studios` (v1.3.0). El original de `Skill/` sigue igual. El remoto se llama `upstream` (no `origin`), para que un `git push` sin destino no apunte al repositorio del autor.
+> - **Dónde:** `G:\Backup_2026\Escritorio\PROYECTOS\KKpenco-GameStudio`, un clon de `Skill/Claude-Code-Game-Studios` (v1.3.0). Después, a petición del usuario, se borró la carpeta `Skill/`: el taller tiene todo su historial y la entrada de `.gitignore` se quitó. El remoto se llama `upstream` (no `origin`), para que un `git push` sin destino no apunte al repositorio del autor.
 > - **Revisión de seguridad:**
 >   - Los 15 hooks registrados (18 ficheros con los auxiliares) validan, avisan y escriben registros dentro del propio proyecto; `notify.sh` muestra una notificación de Windows.
 >   - Solo bloquean tres cosas: leer entero un documento de diseño de más de 40 KB, un commit con datos JSON inválidos y algunos fallos de assets.

@@ -20,5 +20,4 @@ venv.bak/
 *.apk
 
 # Material local que no forma parte de la app
-Skill/
 recursos/

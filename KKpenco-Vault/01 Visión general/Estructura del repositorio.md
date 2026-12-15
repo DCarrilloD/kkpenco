@@ -14,7 +14,6 @@ KKpenco/
 ├── .agents/skills/               # skills para agentes (Firebase auth/firestore, auditor de reglas…)
 ├── kkpenco-5.x.x+N.aab           # bundles de release para Play (ignorados por git)
 ├── recursos/                     # imágenes de marca, icono de Play (en .gitignore)
-├── Skill/                        # Claude-Code-Game-Studios original (en .gitignore, ajeno a la app); el taller de la Fase 8 es un clon en PROYECTOS/KKpenco-GameStudio
 └── flutter_app/
     ├── pubspec.yaml              # versión 5.4.4+17
     ├── lib/
