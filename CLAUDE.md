@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 KKpenco is a humorous social "poop tracker" Flutter app (Spanish-language UI) backed by Firebase (Auth, Firestore, Storage, Messaging, Cloud Functions, App Check, Crashlytics). It is a rewrite of an older Flet/Python app. The actual Flutter project lives in `flutter_app/`: run all commands from that directory. Full documentation, in Spanish, lives in the Obsidian vault `KKpenco-Vault/` (entry point: `00 Inicio.md`).
 
+**Deployment status:** phases 1-7 of the development plan are merged in `main` but NOT deployed. Production still runs the older Firestore rules and only five Cloud Functions (`deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`, `onEventCreated`). What this file describes as server-side (`checkWhitelist`, `private/data`, the stricter rules, App Check, `restoreBackup`, `closeExpiredDuels`) is in the repo, waiting for the ordered deployment in `01 Visión general/Comandos, build y despliegue.md`. A new APK needs the new rules and Functions first.
+
 CI: `.github/workflows/build.yml` has two jobs, pinned to Flutter 3.44.4:
 - `build` (Java 17): `flutter pub get` → `analyze --no-fatal-infos` → `test --coverage` (with a minimum line coverage of `lib/`, `MIN_COVERAGE`) → `build apk --release`, and uploads the APK.
 - `rules` (Java 21, Node 22): Firestore rules and Cloud Functions tests against the Firebase emulators (`rules_tests/`).
@@ -25,8 +27,8 @@ flutter build apk                      # release Android build
 
 # Rules and Cloud Functions tests (need Java 21+ for the emulators)
 npm ci --prefix rules_tests && npm ci --prefix functions
-npx firebase-tools emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
-npx firebase-tools emulators:exec --only auth,firestore,functions,storage --project demo-kkpenco "npm --prefix rules_tests run test:functions"
+npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
+npx --yes firebase-tools@15 emulators:exec --only auth,firestore,functions,storage --project demo-kkpenco "npm --prefix rules_tests run test:functions"
 ```
 
 Deploying is a manual, ordered process (see the vault note `01 Visión general/Comandos, build y despliegue.md`). Always use `firebase deploy --only <target>`, never a bare `firebase deploy`.

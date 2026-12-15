@@ -19,7 +19,7 @@ aliases: [Dependencias, Tecnologías]
 | Autenticación | `google_sign_in` 7.2, `local_auth` 3 | Login con Google; biometría para el panel de stats |
 | Juegos y audio | `flame` 1.38, `flame_audio` 2.12, `audioplayers` 6.8 | Minijuegos, música Zen y efectos de sonido |
 | Mapas y ubicación | `flutter_map` 8.4, `latlong2` 0.10, `geolocator` 14 | Mapa de calor y GPS de cada KK |
-| Android nativo | `home_widget` 0.9.3, `flutter_local_notifications` 22, `flutter_displaymode` 0.7 | Widgets, notificaciones locales y forzar 60 Hz |
+| Android nativo | `home_widget` 0.9.4, `flutter_local_notifications` 22, `flutter_displaymode` 0.7 | Widgets, notificaciones locales y forzar 60 Hz |
 | Ficheros | `csv` 8, `excel` 4, `file_picker` 11, `share_plus` 12, `path_provider`, `image_picker` | Exportar/importar y fotos del chat |
 | UI | `google_fonts` 8 (fuente **Outfit**), `cached_network_image` | Tema oscuro, avatares y fotos |
 | Utilidades | `shared_preferences` 2.5, `connectivity_plus` 7, `url_launcher`, `http` 1.7, `intl` 0.20 | Preferencias, banner offline, enlaces y fechas |

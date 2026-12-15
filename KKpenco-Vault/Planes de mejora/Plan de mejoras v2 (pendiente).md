@@ -4,7 +4,7 @@ aliases: [Plan v2, PLAN_MEJORAS_2]
 ---
 # Plan de mejoras v2: lo que queda pendiente
 
-> Origen: `PLAN_MEJORAS_2.md` (auditoría del 2026-07-07 sobre v5.2.3+11). Se han **descartado todos los ítems hechos** (23 de 24), después de verificarlos en el código. También se incluyen aquí los pendientes que el v2 heredó del plan v1, que estaba hecho al 100 %. Resumen y evidencias en [[Resumen y estado de los planes]].
+> Origen: `PLAN_MEJORAS_2.md` (auditoría del 2026-07-07 sobre v5.2.3+11). Se han **descartado todos los ítems hechos** (23 de 24 en aquella revisión; la 2.3 se hizo después, en la Fase 4 del plan de desarrollo), después de verificarlos en el código. También se incluyen aquí los pendientes que el v2 heredó del plan v1, que estaba hecho al 100 %. Resumen y evidencias en [[Resumen y estado de los planes]].
 
 ---
 
@@ -49,7 +49,7 @@ No se puede automatizar aquí. Cubre las dependencias de la Fase 5 y los arreglo
 - [ ] Push de eventos, duelos y chat
 - [ ] **Pushes al cerrar sesión con dos cuentas** (v2 2.4): el móvil deja de recibir los de la cuenta cerrada
 - [ ] **Duelos a 5 puntos** (v2 2.2): termina, muestra el resultado 48 h y avisa por push
-- [ ] **Autodestrucción de cuenta** (v2 1.1) con la función desplegada. Ojo: con una cuenta **de Google** fallará (ver [[Pendientes, riesgos y hallazgos#🟠 2. Las cuentas de Google no pueden borrarse ni cambiar email o contraseña]])
+- [ ] **Autodestrucción de cuenta** (v2 1.1) con la función desplegada. Probarla también con una cuenta **de Google**: desde la Fase 5 se reautentica con Google (ver [[Pendientes, riesgos y hallazgos#✅ 2. Las cuentas de Google no podían borrarse ni cambiar el email (resuelto)]])
 - [ ] **Backup y restauración JSON** (v2 1.3) y compartir
 - [ ] Exportar CSV (admin) y Excel (panel de stats)
 - [ ] Mapa de calor y conquista mundial
@@ -62,5 +62,5 @@ Pendiente desde el v1 (1.4). En la consola de Google Cloud: Facturación → Pre
 ---
 
 ## Recordatorios transversales
-- Todo cambio en la capa de datos necesita **las dos ramas: Firestore y mock** (`useMockData`).
+- Todo cambio en la capa de datos necesita **las dos implementaciones: el repositorio de Firestore y el mock**. Ver [[Modo simulación (mock)]].
 - Los cambios de reglas se despliegan aparte (`firebase deploy --only firestore:rules`).

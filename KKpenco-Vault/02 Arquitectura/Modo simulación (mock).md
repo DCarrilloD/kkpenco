@@ -20,7 +20,7 @@ Se activa (`true`) en tres casos:
 **Las pantallas no leen `useMockData`** (Fase 7, PR 7.6). La decisión vive en los servicios y en la fachada de datos; solo `main.dart` lo lee, para el arranque y el `AuthWrapper`. Lo que antes eran ramas en la UI son ahora capacidades de los servicios:
 - `AuthService.supportsGoogleSignIn`: el botón de Google solo se muestra si es `true`.
 - `AuthService.simulatesBiometrics`: el perfil usa `BiometricSimulationDialog` en vez de la huella real.
-- `LocationService`: en mock devuelve una ubicación fija (Madrid Río) tras 1 s, y `fresh()` devuelve `null`.
+- `LocationService`: en mock devuelve una ubicación simulada junto a Madrid Río, con una pequeña variación para que no caigan todas en el mismo punto. `current()` tarda 1 s, `lastKnown()` responde al momento y `fresh()` devuelve `null`.
 
 ## Qué simula
 

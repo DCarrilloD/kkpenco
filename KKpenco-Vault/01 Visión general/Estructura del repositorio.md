@@ -29,7 +29,7 @@ KKpenco/
     │   │       └── flame_games/  # los 4 FlameGame + sprite_rasterizer
     │   ├── theme/app_theme.dart
     │   └── widgets/              # responsive_layout, shimmer_loading
-    ├── test/                     # 22 ficheros, 151 tests (al cerrar la Fase 7)
+    ├── test/                     # 21 ficheros, 151 tests (al cerrar la Fase 7), más coverage_helper_test.dart, que genera la CI
     ├── functions/                # Cloud Functions (index.js)
     ├── rules_tests/              # tests de reglas y de Functions contra los emuladores (Node)
     ├── android/                  # Kotlin (widgets), layouts XML, firma

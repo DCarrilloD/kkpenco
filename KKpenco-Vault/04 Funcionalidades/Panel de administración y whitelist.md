@@ -24,6 +24,9 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 - **Autorizar**: email + rol (`user`/`admin`). Rechaza duplicados.
 - **Revocar**: borra el doc (con confirmación).
 
-> [!warning] Hoy es decorativa
+> [!success] Ya no es decorativa (Fase 4, `a98d08b`; sin desplegar)
+> La función `checkWhitelist` (*blocking function* `beforeUserCreated`) rechaza en el servidor los registros cuyo email no está en `authorized_emails`, y marca `registered: true` en la lista. El resto de esta nota no se ha repasado desde el 2026-12-10.
+
+> [!warning] Así era antes de la Fase 4
 > `signUp` **no consulta** la lista blanca: el chequeo se desactivó y nunca se volvió a activar. Cualquiera con el APK puede registrarse (más fácil aún con Google Sign-In) y **leer todo**: KKs, chat, fotos y perfiles. El panel da una sensación de control que no existe.
 > Es el ítem **2.3** del plan v2, **pospuesto a propósito**. La solución recomendada es una *blocking function* `beforeUserCreated`. Ver [[Plan de mejoras v2 (pendiente)]].

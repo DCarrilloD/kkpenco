@@ -63,7 +63,7 @@ El corazón de la app. Con Firebase real:
   - retira los logros que ya no se cumplen;
   - resta el evento de `monthly_stats`.
 
-  Si el evento ya no existe (doble toque u otro dispositivo), no revierte nada dos veces.
+  Si el evento ya no existe (doble toque u otro dispositivo), no revierte nada dos veces: lanza un error que ve el usuario y no toca el duelo.
 - Al final quita el punto de duelo con `DuelRepository.revertEventPoint`.
 
 ## Otros detalles

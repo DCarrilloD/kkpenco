@@ -51,8 +51,8 @@ flutter analyze   # la CI usa --no-fatal-infos
 
 # Reglas y Functions (Java 21+ y Node 22)
 npm ci --prefix rules_tests && npm ci --prefix functions
-npx firebase-tools emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
-npx firebase-tools emulators:exec --only auth,firestore,functions,storage --project demo-kkpenco "npm --prefix rules_tests run test:functions"
+npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-kkpenco "npm --prefix rules_tests test"
+npx --yes firebase-tools@15 emulators:exec --only auth,firestore,functions,storage --project demo-kkpenco "npm --prefix rules_tests run test:functions"
 ```
 
 > [!tip] Patrón

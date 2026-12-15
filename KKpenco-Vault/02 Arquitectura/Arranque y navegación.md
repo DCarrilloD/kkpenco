@@ -4,7 +4,7 @@ aliases: [main.dart, Navegación, AuthWrapper]
 ---
 # Arranque y navegación
 
-Todo está en `lib/main.dart` (630 líneas).
+Todo está en `lib/main.dart` (744 líneas).
 
 ## `main()` paso a paso
 1. `WidgetsFlutterBinding.ensureInitialized()`

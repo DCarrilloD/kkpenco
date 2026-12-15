@@ -59,5 +59,5 @@ Al cerrar la Fase 7 **nada del plan está desplegado**: en producción siguen la
 
 ## Git
 - Remoto: `origin` en GitHub (`kkpenco`). Rama principal: `main`.
-- Cada fase del plan entra por un PR desde su rama (`faseN/...`), con la CI en verde. Quedan ramas viejas ya mergeadas (`fase1/arreglos-rapidos`, `fase3/integridad-datos`, `fase4/seguridad`, `fase5/cuentas`) que se pueden borrar.
+- Cada fase del plan entra por un PR desde su rama (`faseN/...`), con la CI en verde. Quedan ramas ya mergeadas que se pueden borrar: en local, `fase1/arreglos-rapidos`, `fase3/integridad-datos`, `fase4/seguridad` y `fase5/cuentas`; en `origin`, las de las fases 3-6 y las de los PR 7.1-7.7 (`fase7/*`).
 - `git` avisa de *dubious ownership* porque el disco `G:` viene de otro usuario de Windows. Para leer sin tocar la config global: `git -c safe.directory=<ruta> …`. Para dejarlo arreglado: `git config --global --add safe.directory G:/Backup_2026/Escritorio/PROYECTOS/KKpenco`.

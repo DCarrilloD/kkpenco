@@ -4,12 +4,12 @@ aliases: [Hallazgos, Riesgos, Revisión 2026-12-10]
 ---
 # Pendientes, riesgos y hallazgos
 
-Resultado de revisar el código el **2026-12-10** (HEAD `9c1240b` + working tree). Cada punto indica dónde está la evidencia. **No se ha cambiado código**: esto es un diagnóstico. La única corrección aplicada es la del punto 1 (configuración de Firebase).
+Resultado de revisar el código el **2026-12-10** (HEAD `9c1240b` + working tree). Cada punto indica dónde estaba la evidencia; los números de línea son los de entonces y ya no coinciden tras el refactor de la Fase 7. En aquella revisión no se cambió código salvo el punto 1 (configuración de Firebase); lo demás se arregló después, en el plan de desarrollo (ver el aviso de abajo).
 
 Leyenda: 🔴 crítico · 🟠 importante · 🟡 a tener en cuenta · 🟢 menor o limpieza · ✅ resuelto
 
 > [!info] Estado al cerrar la Fase 7 (PR 7.8)
-> Casi todos los puntos se resolvieron en el [[Plan de desarrollo (propuesto 2026-12-10)]]. Cada uno indica la fase y el commit. «Sin desplegar» quiere decir que el arreglo depende de las reglas o de las Functions, que aún no están en producción: ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]. Debajo de cada aviso se conserva el diagnóstico original.
+> Casi todos los puntos se resolvieron en el [[Plan de desarrollo (propuesto 2026-12-10)]]. Cada uno indica la fase y, salvo el 1 (que se arregló restaurando los ficheros, sin commit), el commit. «Sin desplegar» quiere decir que el arreglo depende de las reglas o de las Functions, que aún no están en producción: ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]. Debajo de cada aviso se conserva el diagnóstico original.
 
 ---
 
@@ -80,11 +80,11 @@ El dueño puede escribir cualquier campo de su doc salvo `role` (`kcoins`, `poop
 `users.fcmToken` es un string (`database_service.dart:1144`): si alguien usa dos móviles, solo recibe avisos el último. **Arreglo:** un array o una subcolección de tokens. Ver [[Notificaciones push]].
 
 ## ✅ 10. `firebase_options.dart` apuntaba a la app Android antigua (resuelto)
-> [!success] Resuelto el 2026-12-14 (Fase 5, ARQ-8)
+> [!success] Resuelto el 2026-12-14 (Fase 5, ARQ-8, `b151e09`)
 > `firebase_options.dart` y `firebase.json` usan ya el `appId` `…:android:b9bffe52…` de `com.kkpenco.app`, el mismo de `google-services.json`. Solo cambiaba el `appId`: clave, proyecto y bucket ya coincidían. Ver [[Configuración Android y firma]].
 
 ## ✅ 11. La firma de release caía a debug sin avisar (resuelto)
-> [!success] Resuelto el 2026-12-14 (Fase 5, SEG-7)
+> [!success] Resuelto el 2026-12-14 (Fase 5, SEG-7, `d2d7b56`)
 > Sin `key.properties`, `bundleRelease` (el AAB para Play) falla antes de compilar. El APK de release sí se sigue firmando con la clave de debug, para la CI. R8 (minify y shrink de recursos) ya lo activaba el plugin de Flutter en release.
 
 ## ✅ 12. Código muerto o dormido (resuelto)
