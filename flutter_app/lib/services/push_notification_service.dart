@@ -33,8 +33,11 @@ class PushNotificationService {
   //
   // firebase_messaging 17 marca getToken/onTokenRefresh/deleteToken como
   // obsoletos en favor de register()/onRegistered/unregister(), que piden
-  // un opt-in. Siguen funcionando; migrar exige probarlo en un móvil real
-  // (deuda de la Fase 7.7).
+  // un opt-in (firebase_messaging_installation_id_enabled en el manifest).
+  // Siguen funcionando mientras no se active: el opt-in los anula del todo
+  // y register() da el FID, no el token FCM, así que migrar exige cambiar
+  // también functions/index.js (envía a los fcmTokens guardados) y probarlo
+  // en un móvil real (deuda de la Fase 7.7).
   FirebaseMessaging get _firebaseMessaging => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
 

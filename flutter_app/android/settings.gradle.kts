@@ -24,7 +24,7 @@ plugins {
     id("com.google.gms.google-services") version("4.6.0") apply false
     // END: FlutterFire Configuration
     id("com.google.firebase.crashlytics") version "3.0.8" apply false
-    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
 }
 
 include(":app")

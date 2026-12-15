@@ -6,7 +6,9 @@ publish_to: 'none'
 version: 5.4.4+17
 
 environment:
-  sdk: ">=3.0.0 <4.0.0"
+  # firebase_core 5 y firebase_messaging 17 exigen Dart 3.12 (Flutter 3.44)
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
 
 dependencies:
   flutter:

@@ -1312,7 +1312,7 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: sortedUsers.length,
-            separatorBuilder: (_, __) => Divider(color: Colors.grey[800]),
+            separatorBuilder: (_, _) => Divider(color: Colors.grey[800]),
             itemBuilder: (context, index) {
               final entry = sortedUsers[index];
               final username = _userNamesMap[entry.key] ?? 'Usuario Desconocido';
