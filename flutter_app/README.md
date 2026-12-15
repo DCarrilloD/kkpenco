@@ -1,17 +1,40 @@
-# kkpenco
+# KKpenco
 
-A new Flutter project.
+App social y humorística para registrar cacas (KKs) entre amigos: tracker, ranking, duelos, chat COS, logros, Kakadólares, minijuegos (Modo Juanito) y widgets de escritorio para Android. Flutter con Firebase (Auth, Firestore, Storage, Messaging, Cloud Functions, App Check y Crashlytics).
 
-## Getting Started
+La documentación completa está en el vault de Obsidian [`../KKpenco-Vault/`](../KKpenco-Vault/00%20Inicio.md). La guía técnica para trabajar en el código es [`../CLAUDE.md`](../CLAUDE.md).
 
-This project is a starting point for a Flutter application.
+## Requisitos
 
-A few resources to get you started if this is your first Flutter project:
+- Flutter 3.44 (Dart 3.12), el mismo que fija la CI.
+- Java 17 para compilar Android.
+- Para los tests de reglas y de Cloud Functions: Node 22 y Java 21 (emuladores de Firebase).
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Uso rápido
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Desde esta carpeta (`flutter_app/`):
+
+```bash
+flutter pub get
+flutter run -d windows   # modo simulación: no necesita Firebase
+flutter run              # Android con Firebase real
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+En Windows la app arranca siempre en **modo simulación** (`useMockData`): los datos son locales y se guardan en `SharedPreferences`.
+
+## Estructura
+
+- `lib/models/`: modelos (`KKEvent`, `AppUser`, `ChatMessage`…).
+- `lib/repositories/`: un repositorio por dominio (eventos, economía, chat, duelos, admin y perfil), cada uno con su versión de Firestore y su versión simulada.
+- `lib/services/`: `DatabaseService` (la fachada sobre los repositorios), `AuthService`, notificaciones, ubicación, conectividad y widgets.
+- `lib/screens/`: pantallas; los minijuegos están en `screens/juanito_mode/`.
+- `functions/`: Cloud Functions (Node 22).
+- `rules_tests/`: tests de las reglas de Firestore y de las Cloud Functions contra los emuladores.
+- `firestore.rules`, `storage.rules` y `firestore.indexes.json`: reglas e índices.
+
+## Despliegue
+
+El despliegue es manual y tiene un orden: ver la nota del vault «Comandos, build y despliegue». Usa siempre `firebase deploy --only <destino>`.
