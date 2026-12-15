@@ -4,21 +4,24 @@ aliases: [Achievements, Logros, achStats, AchievementStats]
 ---
 # Logros
 
-- Definición: `lib/models/achievement.dart` (642 líneas): **64 logros** en **7 categorías**.
-- Evaluación agregada: `lib/models/achievement_stats.dart` (382 líneas).
-- Pantalla: `lib/screens/achievements_screen.dart` (676 líneas), con insignias dibujadas a mano (`AchievementBadgePainter`).
+- Definición: `lib/models/achievement.dart` (~650 líneas): **64 logros** en **7 categorías**.
+- Evaluación agregada: `lib/models/achievement_stats.dart` (~380 líneas).
+- Pantalla: `lib/screens/achievements_screen.dart` (~650 líneas), con insignias dibujadas a mano (`AchievementBadgePainter`).
 
 Cada logro tiene `id`, `title`, `description`, `rewardTitle` (un **título equipable**), un icono, un color y una categoría.
 
-## Cómo se desbloquean (tres caminos)
+## Cómo se desbloquean
 1. **En el batch de `addEvent`** (Firebase real): `AchievementStats.fold(event)` actualiza los contadores agregados (`achStats` en `users/{uid}`), y `evaluateUnlockedAchievements(...)` devuelve los IDs nuevos, que se guardan con `arrayUnion` en la **misma escritura**. Cuesta cero lecturas extra. Es la mejora 2.1 del plan v1: antes se descargaba **toda** la colección `events` en cada registro.
 2. **Con `unlockAchievement(...)`** desde otras partes: chat, reacciones, duelos, empujones, kcoins, tienda, minijuegos y mapa.
-3. **En mock**: `_checkAndUnlockAchievements` (la lógica antigua, de evento a evento).
+3. **En mock**: `_checkAndUnlockAchievements` recalcula los contadores desde los eventos simulados y usa la **misma** `evaluateUnlockedAchievements` que Firestore. Antes era una copia de ~300 líneas que se desincronizaba (ARQ-2, Fase 2).
 
-Los logros nuevos se emiten por `DatabaseService.onAchievementUnlocked`, que muestra un popup y permite compartirlos en el chat.
+No hay popup al desbloquear: el logro aparece en la pantalla de logros. La Fase 7 quitó `onAchievementUnlocked` y `shareAchievementToChat`, porque nadie los usaba (ARQ-3).
+
+## Cómo se pierden
+Al **borrar** una KK, `achievementsLostOnDelete` evalúa los logros con y sin ella, y `deleteEvent` quita con `arrayRemove` los que solo se cumplían con esa KK (BUG-4, Fase 3). Rachas, duelos y K$ se pasan iguales a las dos evaluaciones, así que solo pueden caer los que dependen de los eventos.
 
 > [!info] "Contar desde ahora"
-> `achStats` empezó a contar en cero cuando se introdujo (sin recalcular el histórico). Los logros que ya estaban desbloqueados se conservan en `achievements`. Al **importar un backup**, `achStats` se reconstruye desde los eventos importados.
+> `achStats` empezó a contar en cero cuando se introdujo (sin recalcular el histórico). Los logros que ya estaban desbloqueados se conservan en `achievements`. Al **borrar** una KK y al **restaurar** una copia, `achStats` se reconstruye desde el historial.
 
 ### Qué guarda `AchievementStats`
 Contadores (`totalCount`, `speedCount`, `longCount`, `natureCount`, `officeCount`, `earlyCount`, `nightCount`, `festiveCount`, `weekendCount`, `outOfHomeCount`), pesos (`weightTotal`, `maxSingleWeight`, `minSingleWeight`), `durationTotal`, rachas de dificultad (`easyRun*`, `hardRun*`), conjuntos (`colors`, `consistencies`, `coords` con un máximo de 30), mapas (`hourCounts`, `monthCounts`, `workMonthCounts`) y el ámbito anual y diario (`statsYear`, `yearCount`, `activeDaysThisYear`, `todayKey`, `todayCount`, `maxPoopsInADay`). Los widgets de Android también los usan. Ver [[Widgets de escritorio]].
@@ -42,8 +45,8 @@ Equipar el `rewardTitle` de un logro da un **bonus en el Modo Juanito** según s
 | `streak_15` | Inmortalidad Intestinal | Racha de 15 días | Esfínter de Titanio |
 | `streak_30` | El Mes de Oro | Racha de 30 días | Defecador Imparable |
 | `streak_50` | Mitad de Siglo | Racha de 50 días | Leyenda Viviente |
-| `perfect_attendance` | Paz Interior | 5 KKs seguidas con dificultad 1 ⚠️ | Esfínter Zen |
-| `hard_worker` | El Gran Esfuerzo | 5 KKs seguidas con dificultad 5 ⚠️ | Hércules del Retrete |
+| `perfect_attendance` | Paz Interior | 5 KKs seguidas con dificultad 1 | Esfínter Zen |
+| `hard_worker` | El Gran Esfuerzo | 5 KKs seguidas con dificultad 5 | Hércules del Retrete |
 | `year_active_days_100` | Constancia del Hábito | 100 días distintos en un año | Inquebrantable |
 | `regularity_expert_100` | El Reloj de Cuco | 100 KKs en tu hora favorita | Relojero Suizo |
 
@@ -80,7 +83,7 @@ Equipar el `rewardTitle` de un logro da un **bonus en el Modo Juanito** según s
 | `weight_champion` | Peso Pesado | 5 kg acumulados | El Coloso Industrial |
 | `heavy_weight_20kg` | El Titán de Porcelana | 20 kg acumulados | Excavador Industrial |
 | `weight_titan_100kg` | Excavador Continental | 100 kg acumulados | El Titán de Inodoro |
-| `poop_rainbow` | Arcoíris del Inodoro | 5 colores distintos ⚠️ | Pintor de Porcelana |
+| `poop_rainbow` | Arcoíris del Inodoro | 5 colores distintos | Pintor de Porcelana |
 | `poop_variety` | Sumiller de Consistencias | Las 4 consistencias | Maestro de Texturas |
 
 ### 📍 Ubicaciones (12)
@@ -120,7 +123,7 @@ Equipar el `rewardTitle` de un logro da un **bonus en el Modo Juanito** según s
 | `caca_capitalist` | Magnate del Estiércol | 500 Kakadólares | Magnate del Trono |
 | `fashion_poop` | Caca de Alta Costura | 3 skins desbloqueadas | Estilista de Porcelana |
 
-> [!bug] ⚠️ Logros inalcanzables desde la UI
-> El tracker y el widget guardan siempre **color Marrón** y **dificultad 3**. Por eso `poop_rainbow`, `perfect_attendance` y `hard_worker` solo se pueden conseguir importando un backup con datos antiguos. Ver [[Pendientes, riesgos y hallazgos]].
+> [!success] Logros que eran inalcanzables (resuelto en la Fase 5)
+> Hasta la Fase 5 el tracker guardaba siempre **color Marrón** y **dificultad 3**, así que `poop_rainbow`, `perfect_attendance` y `hard_worker` eran imposibles. El tracker vuelve a dejar elegir color y dificultad (BUG-8, `263457a`). El widget de inicio sigue con los valores por defecto. Ver [[Tracker]].
 
-Tests: `test/achievement_stats_test.dart` (17) y parte de `admin_logic_test.dart`. Ver [[Tests]].
+Tests: `test/achievement_stats_test.dart` (17), `test/mock_achievements_test.dart`, los logros retirados al borrar en `test/data_integrity_test.dart` y parte de `admin_logic_test.dart`. Ver [[Tests]].

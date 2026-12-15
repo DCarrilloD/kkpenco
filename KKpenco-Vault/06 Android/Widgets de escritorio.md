@@ -4,7 +4,7 @@ aliases: [Widgets, home_widget, interactiveCallback, WidgetDataService]
 ---
 # Widgets de escritorio
 
-Es un **catálogo de 5 widgets** independientes: cada miembro del grupo pone en su escritorio el que prefiera. Usan `home_widget` 0.9.3 y Kotlin en el lado nativo. El plan correspondiente está terminado salvo las pruebas manuales: ver [[Plan del widget Android (pendiente)]].
+Es un **catálogo de 5 widgets** independientes: cada miembro del grupo pone en su escritorio el que prefiera. Usan `home_widget` 0.9.4 y Kotlin en el lado nativo. El plan correspondiente está terminado salvo las pruebas manuales: ver [[Plan del widget Android (pendiente)]].
 
 ## Catálogo
 
@@ -31,7 +31,7 @@ sequenceDiagram
   participant D as DatabaseService
   W->>R: kkpenco://express?consistency=normal
   R->>I: arranca el isolate de Dart
-  I->>I: Firebase.initializeApp
+  I->>I: Firebase.initializeApp + App Check
   I->>I: anti-doble-toque (10 s, lastQuickAddMillis)
   I->>A: currentUser o authStateChanges (timeout 10 s)
   alt sin sesión
@@ -46,15 +46,22 @@ sequenceDiagram
   end
 ```
 - El código vive en `main.dart`: `interactiveCallback`, `_handleMojonaTap`, `_quickAddFromWidget` y `_showWidgetNotification`. **No puede depender de ningún estado de la app.**
-- **Valores fijos** de un registro rápido: Casa, Marrón, dificultad 3, 5 minutos y la nota «Registro rápido desde Escritorio ⚡📱».
+- Con la app cerrada, el isolate arranca solo: por eso activa **App Check** por su cuenta (Fase 4). Sin eso, sus escrituras fallarían cuando se active App Check en la consola.
+- Las notificaciones usan el icono `@mipmap/ic_launcher`. Hasta la Fase 1 apuntaban a `@mipmap/launcher_icon`, que no existe, y no salía ninguna (BUG-1).
+- **Valores fijos** de un registro rápido: Casa, Marrón, dificultad 3, 5 minutos y la nota «Registro rápido desde Escritorio ⚡📱». El [[Tracker]] deja elegir color y dificultad desde la Fase 5; el widget no, porque es un registro rápido.
 - Las funciones puras `shouldIgnoreQuickTap` (ventana de 10 s) y `mojonaTapConfirms` (ventana de 5 s) están testeadas. Ver [[Tests]].
 
 ## Canal de datos app → widget: `WidgetDataService`
-`refresh()` hace **una sola query** (el top 50 de `users` por `poopCount`, que incluye tu doc) y publica en las SharedPreferences de `home_widget`:
+`refresh()` hace unas **5 lecturas** y publica en las SharedPreferences de `home_widget` (REN-5, Fase 6, `ba6995f`):
+- tu doc de `users`;
+- el top 3 por `poopCount`;
+- un `count()` de quienes tienen más KKs que tú: tu posición es 1 + ese número, y los empates comparten puesto.
+
+Antes leía el top 50 entero en cada refresco, y si no estabas en él tus widgets no se actualizaban. El `count()` necesita el servidor: sin conexión se conserva la posición anterior y el resto se publica desde la caché.
 
 | Clave | Contenido |
 |---|---|
-| `streak` | `currentStreak` |
+| `streak` | `currentStreak`, pasado por `KKEvent.displayStreak` |
 | `todayCount`, `monthCount` | Salen de `achStats` (`todayKey`/`todayCount`, `monthCounts`) |
 | `totalCount` | `poopCount` |
 | `lastPoopMillis` | La última KK |
@@ -67,5 +74,5 @@ sequenceDiagram
 
 Se llama al abrir la app, al registrar (tracker e isolate) y al borrar. En mock, web o fuera de Android no hace nada.
 
-> [!bug] Racha desactualizada
-> `streak` copia el `currentStreak` guardado, que no se recalcula hasta la siguiente KK. Ver [[Rachas]].
+> [!success] Racha desactualizada (resuelto en la Fase 3)
+> `streak` copiaba el `currentStreak` guardado, que no se recalcula hasta la siguiente KK. Ahora pasa por `KKEvent.displayStreak`, que da 0 si la última KK es de antes de ayer (BUG-6). Ver [[Rachas]].
