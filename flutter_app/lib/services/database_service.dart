@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -9,75 +7,25 @@ import 'auth_service.dart'; // Para leer useMockData
 import '../models/app_user.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
-import '../models/achievement_stats.dart';
 import '../models/monthly_stat.dart';
 import '../repositories/chat_repository.dart';
 import '../repositories/duel_repository.dart';
 import '../repositories/economy_repository.dart';
+import '../repositories/event_repository.dart';
 import '../repositories/firestore_chat_repository.dart';
 import '../repositories/firestore_duel_repository.dart';
 import '../repositories/firestore_economy_repository.dart';
+import '../repositories/firestore_event_repository.dart';
 import '../repositories/mock_chat_repository.dart';
 import '../repositories/mock_duel_repository.dart';
 import '../repositories/mock_economy_repository.dart';
+import '../repositories/mock_event_repository.dart';
 
-// Estructura para paginación
-class PagedEventsResult {
-  final List<KKEvent> events;
-  final Object? cursor; // DocumentSnapshot o String
-  final bool hasMore;
-
-  PagedEventsResult({required this.events, this.cursor, required this.hasMore});
-}
-
+/// Fachada de datos: cada dominio vive en su repositorio (lib/repositories/)
+/// y aquí se elige, en cada llamada, la implementación de Firestore o la
+/// simulada según `useMockData`.
 class DatabaseService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
-
-
-
-  CollectionReference<KKEvent> get _eventsRef => _db.collection('events').withConverter<KKEvent>(
-        fromFirestore: (snapshot, _) => KKEvent.fromFirestore(snapshot),
-        toFirestore: (event, _) => event.toFirestore(),
-      );
-
-  // --- MOCK STORAGE EN MEMORIA ---
-  static final List<KKEvent> _mockEvents = [
-    KKEvent(
-      id: 'mock_1',
-      userId: 'mock_uid',
-      displayName: 'David',
-      timestamp: DateTime.now().subtract(const Duration(hours: 2)),
-      duration: 300,
-      consistency: Consistency.normal,
-      color: PoopColor.cafe,
-      location: LocationTag.trabajo,
-      difficulty: 2,
-      estimatedWeight: 157.5,
-      notes: 'Todo perfecto en la oficina.',
-    ),
-    KKEvent(
-      id: 'mock_2',
-      userId: 'mock_uid',
-      displayName: 'David',
-      timestamp: DateTime.now().subtract(const Duration(days: 1)),
-      duration: 450,
-      consistency: Consistency.jurasica,
-      color: PoopColor.cafe,
-      location: LocationTag.casa,
-      difficulty: 4,
-      estimatedWeight: 603.8,
-      notes: 'Increíble esfuerzo. Valió la pena.',
-    ),
-  ];
-
-  static final List<Map<String, dynamic>> _mockRankings = [
-    {'uid': 'mock_uid', 'username': 'David', 'poopCount': 15, 'lastPoop': DateTime.now()},
-    {'uid': 'user_2', 'username': 'Carlos', 'poopCount': 12, 'lastPoop': DateTime.now().subtract(const Duration(hours: 3))},
-    {'uid': 'user_3', 'username': 'Elena', 'poopCount': 9, 'lastPoop': DateTime.now().subtract(const Duration(hours: 12))},
-    {'uid': 'user_4', 'username': 'Sonia', 'poopCount': 5, 'lastPoop': DateTime.now().subtract(const Duration(days: 2))},
-  ];
-
-  static final _rankingStreamController = StreamController<List<Map<String, dynamic>>>.broadcast();
 
   // Lista blanca Mock
   static final List<Map<String, dynamic>> _mockAuthorizedEmails = [
@@ -108,263 +56,54 @@ class DatabaseService {
     }
   }
 
-  static List<dynamic> _parseJsonBackground(String rawJson) {
-    return jsonDecode(rawJson) as List<dynamic>;
-  }
-
+  // Los eventos, el ranking y el chat simulados se guardan entre sesiones
   static Future<void> _loadMockData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      
-      // Cargar Eventos
-      final eventsJson = prefs.getString('mock_events');
-      if (eventsJson != null) {
-        final List<dynamic> list = await compute(_parseJsonBackground, eventsJson);
-        _mockEvents.clear();
-        _mockEvents.addAll(list.map((m) => KKEvent(
-          id: m['id'] ?? '',
-          userId: m['userId'] ?? '',
-          displayName: m['username'],
-          timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-          duration: m['duration'],
-          consistency: Consistency.values.firstWhere((c) => c.name == m['consistency'] || c.displayName == m['consistency'], orElse: () => Consistency.normal),
-          color: PoopColor.values.firstWhere((c) => c.name == m['color'] || c.displayName == m['color'], orElse: () => PoopColor.cafe),
-          location: LocationTag.values.firstWhere((c) => c.name == m['location'] || c.displayName == m['location'], orElse: () => LocationTag.casa),
-          difficulty: m['difficulty'] ?? 3,
-          estimatedWeight: (m['estimatedWeight'] ?? 150.0).toDouble(),
-          notes: m['notes'],
-          latitude: m['latitude'] != null ? (m['latitude'] as num).toDouble() : null,
-          longitude: m['longitude'] != null ? (m['longitude'] as num).toDouble() : null,
-        )));
-      }
-
-      // Cargar Mensajes (los guarda el propio chat simulado)
-      await _mockChat.load();
-
-      // Cargar Rankings
-      final rankingsJson = prefs.getString('mock_rankings');
-      if (rankingsJson != null) {
-        final List<dynamic> list = await compute(_parseJsonBackground, rankingsJson);
-        _mockRankings.clear();
-        _mockRankings.addAll(list.map((m) => {
-          'uid': m['uid'] ?? '',
-          'username': m['username'] ?? '',
-          'poopCount': m['poopCount'] ?? 0,
-          'lastPoop': DateTime.tryParse(m['lastPoop'] ?? '') ?? DateTime.now(),
-          'currentStreak': m['currentStreak'] ?? 0,
-          'maxStreak': m['maxStreak'] ?? 0,
-        }));
-        _rankingStreamController.add(List.from(_mockRankings));
-      }
-    } catch (e) {
-      debugPrint('Error al cargar datos simulados: $e');
-    }
+    await _mockEvents.load();
+    await _mockChat.load();
   }
 
-  static Future<void> _saveMockData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      
-      // Guardar Eventos
-      final eventsJson = jsonEncode(_mockEvents.map((e) => {
-        'id': e.id,
-        'userId': e.userId,
-        'username': e.displayName,
-        'timestamp': e.timestamp.toIso8601String(),
-        'duration': e.duration,
-        'consistency': e.consistency.name,
-        'color': e.color.name,
-        'location': e.location.name,
-        'difficulty': e.difficulty,
-        'estimatedWeight': e.estimatedWeight,
-        'notes': e.notes,
-        'latitude': e.latitude,
-        'longitude': e.longitude,
-      }).toList());
-      await prefs.setString('mock_events', eventsJson);
+  // --- EVENTOS, RANKING Y RACHAS: en EventRepository ---
 
-      // Guardar Rankings
-      final rankingsJson = jsonEncode(_mockRankings.map((r) => {
-        'uid': r['uid'],
-        'username': r['username'],
-        'poopCount': r['poopCount'],
-        'lastPoop': (r['lastPoop'] as DateTime).toIso8601String(),
-        'currentStreak': r['currentStreak'] ?? 0,
-        'maxStreak': r['maxStreak'] ?? 0,
-      }).toList());
-      await prefs.setString('mock_rankings', rankingsJson);
-    } catch (e) {
-      debugPrint('Error al guardar datos simulados: $e');
-    }
-  }
+  static final EventRepository _firestoreEvents = FirestoreEventRepository(
+    duels: _firestoreDuels,
+    currentUserId: _currentUserId,
+    isAdmin: (uid) => DatabaseService().isAdminUser(uid),
+  );
+  static final MockEventRepository _mockEvents = MockEventRepository(
+    economy: _mockEconomy,
+    duels: _mockDuels,
+    currentUserId: _currentUserId,
+    isAdmin: (uid) => DatabaseService().isAdminUser(uid),
+  );
 
-  // --- EVENTOS (TRACKER) ---
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  EventRepository get _events => useMockData ? _mockEvents : _firestoreEvents;
 
-  // Agregar evento e incrementar contador del usuario en una transacción.
-  // Devuelve el evento PERSISTIDO, con su ID real: la UI debe insertar ese en
-  // su lista local (el que recibe puede traer un ID temporal que no coincide
-  // con el doc, y borrar por ese ID fantasma fallaba siempre).
-  // [waitForServerAck]: con la persistencia offline activada, el commit no
-  // resuelve hasta el ack del servidor; la UI usa escritura optimista (false),
-  // pero el widget de escritorio debe esperar o su isolate de background
-  // moriría con la escritura solo en la cola local.
+  // Registrar, borrar y restaurar invalidan la caché del grupo al terminar
+  // (ver _afterOwnWrite).
   Future<KKEvent> addEvent(KKEvent event, {bool waitForServerAck = false}) =>
-      _afterOwnWrite(() => _addEvent(event, waitForServerAck: waitForServerAck));
+      _afterOwnWrite(() => _events.addEvent(event, waitForServerAck: waitForServerAck));
 
-  Future<KKEvent> _addEvent(KKEvent event, {required bool waitForServerAck}) async {
-    if (useMockData) {
-      // Agregar al mock local
-      final newMockEvent = KKEvent(
-        id: 'mock_${DateTime.now().millisecondsSinceEpoch}',
-        userId: event.userId,
-        displayName: event.displayName,
-        timestamp: event.timestamp,
-        duration: event.duration,
-        consistency: event.consistency,
-        color: event.color,
-        location: event.location,
-        difficulty: event.difficulty,
-        estimatedWeight: event.estimatedWeight,
-        notes: event.notes,
-        latitude: KKEvent.roundCoordinate(event.latitude),
-        longitude: KKEvent.roundCoordinate(event.longitude),
-      );
-      _mockEvents.insert(0, newMockEvent);
+  Future<void> deleteEvent(KKEvent event) => _afterOwnWrite(() => _events.deleteEvent(event));
 
-      // Incrementar contador de ranking simulado
-      for (var user in _mockRankings) {
-        if (user['uid'] == event.userId || user['username'] == event.displayName) {
-          user['poopCount'] = (user['poopCount'] as int) + 1;
-          user['lastPoop'] = event.timestamp;
-          break;
-        }
-      }
-      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
-      _rankingStreamController.add(List.from(_mockRankings));
+  Future<void> importBackupEvents(String uid, String username, List<KKEvent> events) =>
+      _afterOwnWrite(() => _events.importBackupEvents(uid, username, events));
 
-      final kcoinsReward = event.kcoinsReward;
-      await addKcoins(event.userId, kcoinsReward);
+  Future<List<KKEvent>> getAllEvents({int? limit}) => _events.getAllEvents(limit: limit);
 
-      await _updateUserStreaks(event.userId, event.displayName);
-      await _duels.scoreNewEvent(event.userId);
-      await _checkAndUnlockAchievements(event);
-      _saveMockData();
-      return newMockEvent;
-    }
+  Future<List<KKEvent>> getUserEvents(String userId) => _events.getUserEvents(userId);
 
-    // El ID se genera ANTES del batch para poder devolver el evento con su ID
-    // real (la regla de borrado de 5 minutos depende de que la UI lo tenga).
-    final eventRef = _eventsRef.doc();
-    final persistedEvent = KKEvent(
-      id: eventRef.id,
-      userId: event.userId,
-      displayName: event.displayName,
-      timestamp: event.timestamp,
-      duration: event.duration,
-      consistency: event.consistency,
-      color: event.color,
-      location: event.location,
-      difficulty: event.difficulty,
-      estimatedWeight: event.estimatedWeight,
-      notes: event.notes,
-      // SEG-4: se guarda a ~1 km, y los logros se calculan con lo guardado
-      latitude: KKEvent.roundCoordinate(event.latitude),
-      longitude: KKEvent.roundCoordinate(event.longitude),
-    );
-    final userRef = _db.collection('users').doc(event.userId);
+  Future<List<MonthlyStat>> getMonthlyStats(String userId) => _events.getMonthlyStats(userId);
 
-    final monthStr = MonthlyStat.keyOf(event.timestamp);
-    final monthlyStatsRef = _db
-        .collection('users')
-        .doc(event.userId)
-        .collection('monthly_stats')
-        .doc(monthStr);
+  Future<PagedEventsResult> getEventsPaged(String userId, {int limit = 20, Object? cursor}) =>
+      _events.getEventsPaged(userId, limit: limit, cursor: cursor);
 
-    // Leer el lastPoop PREVIO antes de que el batch lo sobrescriba: la racha
-    // se compara contra el registro anterior, no contra el evento nuevo.
-    final userSnap = await userRef.get();
-    final userData = userSnap.data();
-    final previousLastPoop = (userData?['lastPoop'] as Timestamp?)?.toDate();
-    final currentStreak = userData?['currentStreak'] as int? ?? 0;
-    final maxStreak = userData?['maxStreak'] as int? ?? 0;
+  Stream<List<Map<String, dynamic>>> getRanking() => _events.getRanking();
 
-    final newStreak = KKEvent.calculateIncrementalStreak(
-      currentStreak: currentStreak,
-      previousLastPoop: previousLastPoop,
-      newEventDate: event.timestamp,
-    );
-    final newMaxStreak = newStreak > maxStreak ? newStreak : maxStreak;
+  Future<Map<String, int>> getUserStreaks(String userId) => _events.getUserStreaks(userId);
 
-    final kcoinsReward = event.kcoinsReward;
-
-    // Logros por contadores agregados (mejora 2.1): en vez de descargar la
-    // colección `events` entera en cada guardado, se parte de los contadores
-    // ya leídos en el doc del usuario, se les suma este evento y se evalúan los
-    // logros contra ellos. Cero lecturas extra; una sola escritura en el batch.
-    final newStats = AchievementStats.fromMap(
-      userData?['achStats'] as Map<String, dynamic>?,
-    ).fold(persistedEvent);
-    final existingAchievements =
-        List<String>.from(userData?['achievements'] ?? const []);
-    final unlockedAchievements = evaluateUnlockedAchievements(
-      existing: existingAchievements,
-      stats: newStats,
-      currentStreak: newStreak,
-      maxStreak: newMaxStreak,
-      duelsCompleted: userData?['duelsCompleted'] as int? ?? 0,
-      kcoins: (userData?['kcoins'] as int? ?? 0) + kcoinsReward,
-    );
-
-    final batch = _db.batch();
-
-    // Registrar el evento con el ID ya generado
-    batch.set(eventRef, persistedEvent);
-
-    // Contador de por vida, rachas, Kakadólares, contadores de logros y los
-    // logros recién desbloqueados, todo en la misma escritura atómica.
-    // Nota: `achStats` se sobrescribe como mapa completo (no con increment),
-    // así que dos addEvent verdaderamente simultáneos del mismo usuario podrían
-    // perder un fold; poopCount/kcoins siguen con increment (seguros). Riesgo
-    // muy bajo para un grupo de amigos.
-    batch.update(userRef, {
-      'poopCount': FieldValue.increment(1),
-      'lastPoop': Timestamp.fromDate(event.timestamp),
-      'currentStreak': newStreak,
-      'maxStreak': newMaxStreak,
-      'kcoins': FieldValue.increment(kcoinsReward),
-      'achStats': newStats.toMap(),
-      if (unlockedAchievements.isNotEmpty)
-        'achievements': FieldValue.arrayUnion(unlockedAchievements),
-    });
-
-    // Incrementar estadísticas mensuales de forma atómica
-    batch.set(monthlyStatsRef, {
-      'count': FieldValue.increment(1),
-      'estimatedWeight': FieldValue.increment(event.estimatedWeight),
-      'month': monthStr,
-    }, SetOptions(merge: true));
-
-    // Lógica secundaria: solo el recuento de duelos activos (consulta la
-    // colección `duels`). Los logros ya van resueltos en el batch.
-    Future<void> runSecondaryLogic() async {
-      await _duels.scoreNewEvent(event.userId);
-    }
-
-    if (waitForServerAck) {
-      await batch.commit();
-      await runSecondaryLogic();
-    } else {
-      // Escritura optimista: la persistencia deja la escritura encolada y
-      // visible localmente al instante; no se bloquea la UI esperando el ack
-      unawaited(batch.commit().catchError((Object e) {
-        debugPrint('Error al confirmar el guardado del evento: $e');
-      }));
-      unawaited(runSecondaryLogic().catchError((Object e) {
-        debugPrint('Error en la lógica secundaria de addEvent: $e');
-      }));
-    }
-    return persistedEvent;
-  }
+  Future<int> backfillMissingDisplayNames(String uid, String correctName) =>
+      _events.backfillMissingDisplayNames(uid, correctName);
 
   // Verificar si un usuario tiene el rol admin en Firestore o en la sesión simulada
   Future<bool> isAdminUser(String? uid) async {
@@ -381,223 +120,6 @@ class DatabaseService {
     } catch (_) {
       return false;
     }
-  }
-
-  // Eliminar evento y actualizar contadores del usuario
-  Future<void> deleteEvent(KKEvent event) => _afterOwnWrite(() => _deleteEvent(event));
-
-  Future<void> _deleteEvent(KKEvent event) async {
-    // Validar seguridad de usuario y tiempo límite de 5 minutos (excepto si es administrador)
-    final currentUserId = AuthService().currentUser?.uid;
-    final bool isAdmin = await isAdminUser(currentUserId);
-
-    if (event.userId != currentUserId && !isAdmin) {
-      throw Exception("No tienes permisos para eliminar este registro.");
-    }
-
-    if (!isAdmin) {
-      final diff = DateTime.now().difference(event.timestamp).inMinutes;
-      if (diff >= 5) {
-        throw Exception("Solo puedes eliminar registros durante los primeros 5 minutos.");
-      }
-    }
-
-    if (useMockData) {
-      final mockIndex = _mockEvents.indexWhere((e) => e.id == event.id);
-      if (mockIndex < 0) {
-        // Mismo aviso que en Firestore: no se revierte nada dos veces
-        throw Exception('Este registro aún no se ha sincronizado o ya se borró. '
-            'Inténtalo de nuevo en unos segundos.');
-      }
-      final deleted = _mockEvents[mockIndex];
-      final withEvent = _chronological(_mockEvents, event.userId);
-      _mockEvents.removeAt(mockIndex);
-      final withoutEvent = _chronological(_mockEvents, event.userId);
-
-      // Decrementar contador en rankings
-      Map<String, dynamic>? rankUser;
-      for (var user in _mockRankings) {
-        if (user['uid'] == event.userId || user['username'] == event.displayName) {
-          rankUser = user;
-          int count = user['poopCount'] as int;
-          if (count > 0) {
-            user['poopCount'] = count - 1;
-          }
-          break;
-        }
-      }
-
-      // BUG-4: devolver los K$ de la KK y retirar los logros que solo
-      // dependían de ella (mismo criterio que la rama de Firestore)
-      final prefs = await SharedPreferences.getInstance();
-      final kcoinsKey = 'zen_kcoins_${event.userId}';
-      final kcoins = prefs.getInt(kcoinsKey) ?? 50;
-      await prefs.setInt(kcoinsKey, max(0, kcoins - _refundFor(deleted)));
-
-      final storedMax = rankUser?['maxStreak'] as int? ?? 0;
-      final achKey = 'unlocked_achievements_${event.userId}';
-      final achievements = prefs.getStringList(achKey) ?? ['first_poop'];
-      final revoke = _achievementsLostOnDelete(
-        withEvent: withEvent,
-        withoutEvent: withoutEvent,
-        currentStreak: rankUser?['currentStreak'] as int? ?? 0,
-        maxStreak: storedMax,
-        duelsCompleted: await _mockDuels.completedDuels(event.userId),
-        kcoins: kcoins,
-      );
-      if (revoke.isNotEmpty) {
-        achievements.removeWhere(revoke.contains);
-        await prefs.setStringList(achKey, achievements);
-      }
-
-      await _updateUserStreaks(event.userId, event.displayName);
-      if (rankUser != null) {
-        rankUser['maxStreak'] = _maxStreakAfterDelete(storedMax, withEvent, withoutEvent);
-        if (withoutEvent.isNotEmpty) rankUser['lastPoop'] = withoutEvent.last.timestamp;
-      }
-      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
-      _rankingStreamController.add(List.from(_mockRankings));
-
-      await _duels.revertEventPoint(deleted);
-      await _saveMockData();
-      return;
-    }
-
-    final eventRef = _db.collection('events').doc(event.id);
-    final userRef = _db.collection('users').doc(event.userId);
-
-    final monthlyStatsRef = _db
-        .collection('users')
-        .doc(event.userId)
-        .collection('monthly_stats')
-        .doc(MonthlyStat.keyOf(event.timestamp));
-
-    // BUG-4: el historial del usuario permite recalcular sin la KK todo lo
-    // que addEvent le sumó (achStats, lastPoop, rachas, logros). Cuesta una
-    // lectura por evento, pero borrar solo se puede en los primeros 5 minutos
-    // (o lo hace el admin), así que es una operación rara.
-    final history = (await _eventsRef.where('userId', isEqualTo: event.userId).get())
-        .docs
-        .map((d) => d.data())
-        .toList();
-    final deleted = history.firstWhere((e) => e.id == event.id, orElse: () => event);
-    final withoutEvent = _chronological(history.where((e) => e.id != event.id), event.userId);
-    final withEvent = _chronological([...withoutEvent, deleted], event.userId);
-    final statsWithout = _statsOf(withoutEvent);
-    final newStreak = KKEvent.calculateStreak(withoutEvent.reversed.toList());
-
-    // Transacción: si el evento ya no existe (doble toque, otro dispositivo)
-    // no se revierte nada dos veces.
-    final deletedNow = await _db.runTransaction<bool>((tx) async {
-      final eventSnap = await tx.get(eventRef);
-      if (!eventSnap.exists) return false;
-      final user = (await tx.get(userRef)).data() ?? const <String, dynamic>{};
-      final kcoins = user['kcoins'] as int? ?? 0;
-      final storedMax = user['maxStreak'] as int? ?? 0;
-      final revoke = _achievementsLostOnDelete(
-        withEvent: withEvent,
-        withoutEvent: withoutEvent,
-        currentStreak: user['currentStreak'] as int? ?? 0,
-        maxStreak: storedMax,
-        duelsCompleted: user['duelsCompleted'] as int? ?? 0,
-        kcoins: kcoins,
-      );
-
-      tx.delete(eventRef);
-      tx.update(userRef, {
-        'poopCount': FieldValue.increment(-1),
-        'kcoins': max(0, kcoins - _refundFor(deleted)),
-        'achStats': statsWithout.toMap(),
-        'lastPoop': withoutEvent.isEmpty
-            ? FieldValue.delete()
-            : Timestamp.fromDate(withoutEvent.last.timestamp),
-        'currentStreak': newStreak,
-        'maxStreak': _maxStreakAfterDelete(storedMax, withEvent, withoutEvent),
-        if (revoke.isNotEmpty) 'achievements': FieldValue.arrayRemove(revoke),
-      });
-      tx.set(monthlyStatsRef, {
-        'count': FieldValue.increment(-1),
-        'estimatedWeight': FieldValue.increment(-deleted.estimatedWeight),
-      }, SetOptions(merge: true));
-      return true;
-    });
-
-    if (!deletedNow) {
-      // Puede ser una KK recién creada cuyo guardado aún está en cola (sin
-      // conexión): si se diera por borrada, reaparecería al sincronizar.
-      throw Exception('Este registro aún no se ha sincronizado o ya se borró. '
-          'Inténtalo de nuevo en unos segundos.');
-    }
-    await _duels.revertEventPoint(deleted);
-  }
-
-  /// K$ que se devuelven al borrar [event]: solo si es reciente (la ventana
-  /// de 5 minutos en la que el usuario puede borrar). Al borrar el admin
-  /// registros antiguos no se descuentan: pudieron darse con otra fórmula o
-  /// venir de una copia restaurada, que no da K$.
-  static int _refundFor(KKEvent event) =>
-      DateTime.now().difference(event.timestamp) < const Duration(minutes: 5)
-          ? event.kcoinsReward
-          : 0;
-
-  /// Eventos de [userId] en orden cronológico (el que necesita
-  /// AchievementStats.fold para los contadores anuales).
-  static List<KKEvent> _chronological(Iterable<KKEvent> events, String userId) =>
-      events.where((e) => e.userId == userId).toList()
-        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-  static AchievementStats _statsOf(List<KKEvent> chronological) {
-    final stats = AchievementStats();
-    for (final e in chronological) {
-      stats.fold(e);
-    }
-    return stats;
-  }
-
-  /// Logros que se cumplen CON la KK borrada y no sin ella: son los que se
-  /// retiran. Rachas, duelos y K$ se pasan iguales a las dos evaluaciones,
-  /// así que solo pueden caer los que dependen de los eventos.
-  static List<String> _achievementsLostOnDelete({
-    required List<KKEvent> withEvent,
-    required List<KKEvent> withoutEvent,
-    required int currentStreak,
-    required int maxStreak,
-    required int duelsCompleted,
-    required int kcoins,
-  }) {
-    List<String> satisfied(List<KKEvent> events) => evaluateUnlockedAchievements(
-          existing: const [],
-          stats: _statsOf(events),
-          currentStreak: currentStreak,
-          maxStreak: maxStreak,
-          duelsCompleted: duelsCompleted,
-          kcoins: kcoins,
-        );
-    final stillSatisfied = satisfied(withoutEvent).toSet();
-    return satisfied(withEvent).where((id) => !stillSatisfied.contains(id)).toList();
-  }
-
-  /// maxStreak tras borrar: si el valor guardado lo explica el historial con
-  /// la KK, se recalcula sin ella; si es mayor (viene de datos que el
-  /// historial ya no tiene), se conserva.
-  static int _maxStreakAfterDelete(int stored, List<KKEvent> withEvent, List<KKEvent> withoutEvent) {
-    if (stored > KKEvent.calculateMaxStreak(withEvent)) return stored;
-    return KKEvent.calculateMaxStreak(withoutEvent);
-  }
-
-  // Obtener todos los eventos del grupo (SOLO para la exportación CSV de
-  // admin y estadísticas). El backup personal usa getUserEvents.
-  // Usa [limit] en pantallas de visualización para acotar lecturas; déjalo nulo en exportaciones.
-  Future<List<KKEvent>> getAllEvents({int? limit}) async {
-    if (useMockData) {
-      return List.from(limit != null ? _mockEvents.take(limit) : _mockEvents);
-    }
-    Query<KKEvent> query = _eventsRef.orderBy('timestamp', descending: true);
-    if (limit != null) {
-      query = query.limit(limit);
-    }
-    final snapshot = await query.get();
-    return snapshot.docs.map((doc) => doc.data()).toList();
   }
 
   // REN-3: el heatmap y el panel de estadísticas comparten una caché en
@@ -652,122 +174,6 @@ class DatabaseService {
     }
   }
 
-  // Eventos de UN usuario (para el backup personal: exportar los del grupo
-  // entero y reasignarlos al restaurar corrompía los datos).
-  Future<List<KKEvent>> getUserEvents(String userId) async {
-    if (useMockData) {
-      return _mockEvents.where((e) => e.userId == userId).toList();
-    }
-    final snapshot = await _eventsRef
-        .where('userId', isEqualTo: userId)
-        .orderBy('timestamp', descending: true)
-        .get();
-    return snapshot.docs.map((doc) => doc.data()).toList();
-  }
-
-  // Totales por mes de UN usuario en orden cronológico. Salen de
-  // users/{uid}/monthly_stats, así que cubren todo su historial (la caché del
-  // grupo solo tiene los últimos groupEventsLimit eventos).
-  Future<List<MonthlyStat>> getMonthlyStats(String userId) async {
-    if (useMockData) {
-      return MonthlyStat.fromEvents(_mockEvents.where((e) => e.userId == userId));
-    }
-    final snapshot = await _db
-        .collection('users')
-        .doc(userId)
-        .collection('monthly_stats')
-        .get();
-    return snapshot.docs
-        .map((doc) => MonthlyStat.fromDoc(doc.id, doc.data()))
-        .whereType<MonthlyStat>()
-        .toList()
-      ..sort((a, b) => a.month.compareTo(b.month));
-  }
-
-  // --- PAGINACIÓN ---
-  Future<PagedEventsResult> getEventsPaged(String userId, {int limit = 20, Object? cursor}) async {
-    if (useMockData) {
-      // Igual que la query real: solo los eventos del usuario
-      final userEvents = _mockEvents.where((e) => e.userId == userId).toList();
-      int startIndex = 0;
-      if (cursor != null && cursor is String) {
-        final idx = userEvents.indexWhere((e) => e.id == cursor);
-        if (idx != -1) {
-          startIndex = idx + 1;
-        }
-      }
-      if (startIndex >= userEvents.length) {
-        return PagedEventsResult(events: [], cursor: null, hasMore: false);
-      }
-      final endIndex = (startIndex + limit) > userEvents.length ? userEvents.length : (startIndex + limit);
-      final events = userEvents.sublist(startIndex, endIndex);
-      final hasMore = endIndex < userEvents.length;
-      final nextCursor = events.isNotEmpty ? events.last.id : null;
-
-      return PagedEventsResult(events: events, cursor: nextCursor, hasMore: hasMore);
-    }
-
-    Query<KKEvent> query = _eventsRef
-        .where('userId', isEqualTo: userId)
-        .orderBy('timestamp', descending: true)
-        .limit(limit);
-
-    if (cursor != null && cursor is DocumentSnapshot) {
-      query = query.startAfterDocument(cursor);
-    }
-
-    final snap = await query.get();
-    final events = snap.docs.map((doc) => doc.data()).toList();
-    final hasMore = snap.docs.length == limit;
-    final nextCursor = snap.docs.isNotEmpty ? snap.docs.last : null;
-
-    return PagedEventsResult(events: events, cursor: nextCursor, hasMore: hasMore);
-  }
-
-  // --- RANKING ---
-
-  // Obtener flujo de usuarios ordenados por poopCount descendente
-  Stream<List<Map<String, dynamic>>> getRanking() {
-    if (useMockData) {
-      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
-      Future.microtask(() => _rankingStreamController.add(List.from(_mockRankings)));
-      return _rankingStreamController.stream.map((users) => users
-          .map((u) => {
-                ...u,
-                'currentStreak': KKEvent.displayStreak(
-                  u['currentStreak'] as int? ?? 0,
-                  u['lastPoop'] as DateTime?,
-                ),
-              })
-          .toList());
-    }
-    return _db
-        .collection('users')
-        .orderBy('poopCount', descending: true)
-        .limit(100)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) {
-              final data = doc.data();
-              return {
-                'uid': doc.id,
-                'username': data['username'] ?? 'Sin Nombre',
-                'poopCount': data['poopCount'] ?? 0,
-                'lastPoop': data['lastPoop'] != null
-                    ? (data['lastPoop'] as Timestamp).toDate()
-                    : null,
-                // La UI del ranking también pinta racha, título y nudge; sin
-                // estos campos solo aparecían en mock (por eso no se notaba).
-                'currentStreak': KKEvent.displayStreak(
-                  data['currentStreak'] as int? ?? 0,
-                  (data['lastPoop'] as Timestamp?)?.toDate(),
-                ),
-                'maxStreak': data['maxStreak'] ?? 0,
-                'equippedTitle': data['equippedTitle'],
-                'photoURL': data['photoURL'],
-              };
-            }).toList());
-  }
-
   // --- CHAT (COS): en ChatRepository ---
 
   static final ChatRepository _firestoreChat = FirestoreChatRepository(
@@ -797,103 +203,6 @@ class DatabaseService {
       _chat.setTypingStatus(userId, username, isTyping);
 
   Stream<Map<String, String>> getTypingUsers() => _chat.getTypingUsers();
-
-  // Recalcular y actualizar rachas en base de datos (modo mock y borrados;
-  // el alta con Firebase real actualiza la racha dentro del batch de addEvent)
-  Future<void> _updateUserStreaks(String userId, String? username) async {
-    try {
-      if (useMockData) {
-        final userEvents = _mockEvents.where((e) => e.userId == userId).toList();
-        userEvents.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-        final streak = KKEvent.calculateStreak(userEvents);
-
-        // Buscar en _mockRankings
-        bool found = false;
-        for (var user in _mockRankings) {
-          if (user['uid'] == userId) {
-            final currentMax = user['maxStreak'] ?? 0;
-            user['currentStreak'] = streak;
-            user['maxStreak'] = streak > currentMax ? streak : currentMax;
-            found = true;
-            break;
-          }
-        }
-        if (!found && username != null) {
-          _mockRankings.add({
-            'uid': userId,
-            'username': username,
-            'poopCount': 1,
-            'lastPoop': DateTime.now(),
-            'currentStreak': streak,
-            'maxStreak': streak,
-          });
-        }
-        return;
-      }
-
-      // Firestore real: solo se llama al borrar eventos. Al agregar, la racha
-      // se calcula dentro del batch de addEvent con el lastPoop previo.
-      final userRef = _db.collection('users').doc(userId);
-      final userSnap = await userRef.get();
-      final currentStreak = userSnap.data()?['currentStreak'] as int? ?? 0;
-      final currentMax = userSnap.data()?['maxStreak'] as int? ?? 0;
-
-      // Consultar dinámicamente limitando al tamaño de la racha actual + 2
-      final limitCount = currentStreak > 0 ? (currentStreak + 2) : 5;
-      final eventsSnapshot = await _db
-          .collection('events')
-          .where('userId', isEqualTo: userId)
-          .orderBy('timestamp', descending: true)
-          .limit(limitCount)
-          .get();
-      final events = eventsSnapshot.docs.map((doc) => KKEvent.fromFirestore(doc)).toList();
-      final finalStreak = KKEvent.calculateStreak(events);
-      final finalMaxStreak = finalStreak > currentMax ? finalStreak : currentMax;
-
-      // Actualizar el documento de usuario
-      await userRef.set({
-        'currentStreak': finalStreak,
-        'maxStreak': finalMaxStreak,
-      }, SetOptions(merge: true));
-
-    } catch (e) {
-      debugPrint('Error al actualizar rachas del usuario: $e');
-    }
-  }
-
-  // Obtener rachas del usuario
-  Future<Map<String, int>> getUserStreaks(String userId) async {
-    if (useMockData) {
-      final userRank = _mockRankings.firstWhere(
-        (u) => u['uid'] == userId,
-        orElse: () => {'currentStreak': 0, 'maxStreak': 0},
-      );
-      return {
-        'currentStreak': KKEvent.displayStreak(
-          userRank['currentStreak'] as int? ?? 0,
-          userRank['lastPoop'] as DateTime?,
-        ),
-        'maxStreak': userRank['maxStreak'] ?? 0,
-      };
-    }
-
-    try {
-      final doc = await _db.collection('users').doc(userId).get();
-      if (doc.exists) {
-        final data = doc.data();
-        return {
-          'currentStreak': KKEvent.displayStreak(
-            data?['currentStreak'] as int? ?? 0,
-            (data?['lastPoop'] as Timestamp?)?.toDate(),
-          ),
-          'maxStreak': data?['maxStreak'] ?? 0,
-        };
-      }
-    } catch (e) {
-      debugPrint('Error al obtener rachas: $e');
-    }
-    return {'currentStreak': 0, 'maxStreak': 0};
-  }
 
   Future<SharedPreferences> getSharedPreferences() async {
     return await SharedPreferences.getInstance();
@@ -1001,13 +310,7 @@ class DatabaseService {
   }
 
   Future<void> updateMockUserTitle(String userId, String? title) async {
-    for (var r in _mockRankings) {
-      if (r['uid'] == userId) {
-        r['equippedTitle'] = title;
-        break;
-      }
-    }
-    _rankingStreamController.add(List.from(_mockRankings));
+    _mockEvents.setRankingTitle(userId, title);
   }
 
   // --- ECONOMÍA: K$, tienda del Modo Juanito y logros (EconomyRepository) ---
@@ -1020,15 +323,8 @@ class DatabaseService {
   EconomyRepository get _economy => useMockData ? _mockEconomy : _firestoreEconomy;
 
   // El ranking simulado también muestra los K$
-  static void _setMockRankingKcoins(String userId, int kcoins) {
-    for (var user in _mockRankings) {
-      if (user['uid'] == userId) {
-        user['kcoins'] = kcoins;
-        break;
-      }
-    }
-    _rankingStreamController.add(List.from(_mockRankings));
-  }
+  static void _setMockRankingKcoins(String userId, int kcoins) =>
+      _mockEvents.setRankingKcoins(userId, kcoins);
 
   Future<Map<String, dynamic>> getUserZenProfile(String userId) =>
       _economy.getUserZenProfile(userId);
@@ -1082,40 +378,6 @@ class DatabaseService {
   Future<void> sendNudge(String targetUid, String targetUsername, int streak) =>
       _duels.sendNudge(targetUid, targetUsername, streak);
 
-  // SOLO modo simulación: mismos umbrales que addEvent en Firestore
-  // (evaluateUnlockedAchievements), con los contadores recalculados desde los
-  // eventos simulados del usuario. Antes era una copia de ~300 líneas de las
-  // reglas que se desincronizaba de la versión real (ARQ-2).
-  Future<void> _checkAndUnlockAchievements(KKEvent event) async {
-    try {
-      final userId = event.userId;
-      final prefs = await SharedPreferences.getInstance();
-
-      final userEvents = _mockEvents.where((e) => e.userId == userId).toList()
-        ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-      final stats = AchievementStats();
-      for (final ev in userEvents) {
-        stats.fold(ev);
-      }
-
-      final streaks = await getUserStreaks(userId);
-      final unlocked = evaluateUnlockedAchievements(
-        existing: prefs.getStringList('unlocked_achievements_$userId') ??
-            const ['first_poop'],
-        stats: stats,
-        currentStreak: streaks['currentStreak'] ?? 0,
-        maxStreak: streaks['maxStreak'] ?? 0,
-        duelsCompleted: await _mockDuels.completedDuels(userId),
-        kcoins: prefs.getInt('zen_kcoins_$userId') ?? 50,
-      );
-      for (final id in unlocked) {
-        await unlockAchievement(userId, id, event.displayName);
-      }
-    } catch (e) {
-      debugPrint('Error al verificar logros: $e');
-    }
-  }
-
   // SOLO modo simulación. En producción el borrado completo lo hace la Cloud
   // Function `deleteMyAccount` (vía AuthService.deleteMyAccountRemote): el
   // antiguo batch de cliente era imposible con las reglas actuales (el dueño
@@ -1128,12 +390,8 @@ class DatabaseService {
       );
     }
 
-    // 1. Eliminar eventos de mock
-    _mockEvents.removeWhere((e) => e.userId == uid);
-
-    // 2. Eliminar rankings de mock
-    _mockRankings.removeWhere((r) => r['uid'] == uid);
-    _rankingStreamController.add(List.from(_mockRankings));
+    // 1-2. Eliminar eventos y ranking de mock
+    _mockEvents.removeUser(uid);
 
     // 3. Limpiar SharedPreferences locales del simulador
     final prefs = await SharedPreferences.getInstance();
@@ -1151,234 +409,7 @@ class DatabaseService {
     await prefs.remove('unlocked_achievements_$uid');
     await prefs.remove('equipped_title_$uid');
     await prefs.remove('chat_rewards_$uid');
-    _saveMockData();
-  }
-
-  // Restaura el historial PROPIO del usuario desde un backup. El llamador
-  // (perfil) ya descarta los eventos cuyo userId original no sea el propio;
-  // aquí además se generan SIEMPRE IDs nuevos: reutilizar los del JSON podía
-  // chocar con (y sobreescribir) documentos de otros usuarios.
-  Future<void> importBackupEvents(String uid, String username, List<KKEvent> events) =>
-      _afterOwnWrite(() => _importBackupEvents(uid, username, events));
-
-  Future<void> _importBackupEvents(String uid, String username, List<KKEvent> events) async {
-    if (useMockData) {
-      // 1. Eliminar eventos antiguos de mock del usuario
-      _mockEvents.removeWhere((e) => e.userId == uid);
-
-      // 2. Insertar todos los nuevos eventos
-      final rand = Random();
-      for (var ev in events) {
-        // Sobreescribir id y userId por seguridad; el nombre se conserva del
-        // propio backup (histórico) y solo cae al del perfil actual si el
-        // registro no traía uno.
-        final securedEvent = KKEvent(
-          id: 'mock_${DateTime.now().millisecondsSinceEpoch}_${rand.nextInt(10000)}',
-          userId: uid,
-          displayName: ev.displayName ?? username,
-          timestamp: ev.timestamp,
-          duration: ev.duration,
-          consistency: ev.consistency,
-          color: ev.color,
-          location: ev.location,
-          difficulty: ev.difficulty,
-          estimatedWeight: ev.estimatedWeight,
-          notes: ev.notes,
-          // Como restoreBackup en el servidor: a ~1 km (SEG-4)
-          latitude: KKEvent.roundCoordinate(ev.latitude),
-          longitude: KKEvent.roundCoordinate(ev.longitude),
-        );
-        _mockEvents.add(securedEvent);
-      }
-      
-      // Ordenar por fecha descendente
-      _mockEvents.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-      // 3. Recalcular contadores en rankings
-      bool userRankingFound = false;
-      for (var user in _mockRankings) {
-        if (user['uid'] == uid) {
-          user['poopCount'] = events.length;
-          user['lastPoop'] = events.isEmpty ? DateTime.now() : events.map((e) => e.timestamp).reduce((a, b) => a.isAfter(b) ? a : b);
-          user['username'] = username;
-          userRankingFound = true;
-          break;
-        }
-      }
-      if (!userRankingFound) {
-        _mockRankings.add({
-          'uid': uid,
-          'username': username,
-          'poopCount': events.length,
-          'lastPoop': events.isEmpty ? DateTime.now() : events.map((e) => e.timestamp).reduce((a, b) => a.isAfter(b) ? a : b),
-          'currentStreak': 0,
-          'maxStreak': 0,
-        });
-      }
-      _mockRankings.sort((a, b) => (b['poopCount'] as int).compareTo(a['poopCount'] as int));
-      _rankingStreamController.add(List.from(_mockRankings));
-
-      _saveMockData();
-      return;
-    }
-
-    // En producción (Firestore):
-    // Helper: commit en lotes de máximo 500 operaciones (límite de Firestore;
-    // con historial largo un batch único revienta)
-    Future<void> deleteInChunks(List<DocumentReference> refs) async {
-      for (int i = 0; i < refs.length; i += 500) {
-        final batch = _db.batch();
-        for (final ref in refs.skip(i).take(500)) {
-          batch.delete(ref);
-        }
-        await batch.commit();
-      }
-    }
-
-    // 1-2. Sustituir los eventos (BUG-2): lo hace la Cloud Function
-    // `restoreBackup` con el Admin SDK, porque las reglas no dejan al usuario
-    // borrar sus eventos de más de 5 minutos. Valida y acota cada campo.
-    final List<KKEvent> restored;
-    try {
-      final result = await FirebaseFunctions.instance.httpsCallable('restoreBackup').call<Object?>({
-        'events': events
-            .map((ev) => {
-                  'username': ev.displayName ?? username,
-                  'timestamp': ev.timestamp.millisecondsSinceEpoch,
-                  if (ev.duration != null) 'duration': ev.duration,
-                  'consistency': ev.consistency.displayName,
-                  'color': ev.color.displayName,
-                  'location': ev.location.displayName,
-                  'difficulty': ev.difficulty,
-                  'estimatedWeight': ev.estimatedWeight,
-                  if (ev.notes != null) 'notes': ev.notes,
-                  if (ev.latitude != null) 'latitude': ev.latitude,
-                  if (ev.longitude != null) 'longitude': ev.longitude,
-                })
-            .toList(),
-      });
-      // Los contadores se calculan con lo que la función guardó de verdad
-      // (registros descartados o acotados), no con la copia sin sanear.
-      final saved = ((result.data as Map?)?['events'] as List?) ?? const [];
-      restored = saved.map((raw) => _eventFromRestore(raw as Map<Object?, Object?>, uid)).toList();
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'No se pudo restaurar la copia.');
-    }
-
-    // 3. Recalcular estadísticas mensuales en users/{uid}/monthly_stats
-    final monthlyStatsQuery = await _db
-        .collection('users')
-        .doc(uid)
-        .collection('monthly_stats')
-        .get();
-    await deleteInChunks(monthlyStatsQuery.docs.map((d) => d.reference).toList());
-
-    final Map<String, List<KKEvent>> groupedByMonth = {};
-    for (var ev in restored) {
-      groupedByMonth.putIfAbsent(MonthlyStat.keyOf(ev.timestamp), () => []).add(ev);
-    }
-
-    final statsBatch = _db.batch();
-    groupedByMonth.forEach((monthStr, list) {
-      final monthlyStatsRef = _db
-          .collection('users')
-          .doc(uid)
-          .collection('monthly_stats')
-          .doc(monthStr);
-      final totalWeight = list.fold(0.0, (double sum, e) => sum + e.estimatedWeight);
-      statsBatch.set(monthlyStatsRef, {
-        'count': list.length,
-        'estimatedWeight': totalWeight,
-        'month': monthStr,
-      }, SetOptions(merge: true));
-    });
-
-    // 4. Recalcular contadores del doc de usuario desde los eventos importados:
-    // rachas y achStats (dejarlo desincronizado rompía la evaluación
-    // incremental de logros de addEvent). poopCount y lastPoop ya los fijó
-    // restoreBackup: las reglas no dejan al cliente mover poopCount más de uno.
-    final sortedByDate = List<KKEvent>.from(restored)
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    final rebuiltStats = AchievementStats();
-    for (final ev in sortedByDate) {
-      rebuiltStats.fold(ev);
-    }
-
-    final newestFirst = sortedByDate.reversed.toList();
-    final streak = KKEvent.calculateStreak(newestFirst);
-
-    final userRef = _db.collection('users').doc(uid);
-    statsBatch.update(userRef, {
-      'achStats': rebuiltStats.toMap(),
-      'currentStreak': streak,
-      'maxStreak': KKEvent.calculateMaxStreak(sortedByDate),
-    });
-
-    await statsBatch.commit();
-  }
-
-  /// Reconstruye un evento de la respuesta de `restoreBackup` (fecha en ms).
-  static KKEvent _eventFromRestore(Map<Object?, Object?> raw, String uid) => KKEvent(
-        id: '',
-        userId: uid,
-        displayName: raw['username'] as String?,
-        timestamp: DateTime.fromMillisecondsSinceEpoch((raw['timestamp'] as num).toInt()),
-        duration: (raw['duration'] as num?)?.toInt(),
-        consistency: Consistency.fromString(raw['consistency'] as String? ?? 'Normal'),
-        color: PoopColor.fromString(raw['color'] as String? ?? 'Marrón'),
-        location: LocationTag.fromString(raw['location'] as String? ?? 'Casa'),
-        difficulty: (raw['difficulty'] as num?)?.toInt() ?? 3,
-        estimatedWeight: (raw['estimatedWeight'] as num?)?.toDouble() ?? 0,
-        notes: raw['notes'] as String?,
-        latitude: (raw['latitude'] as num?)?.toDouble(),
-        longitude: (raw['longitude'] as num?)?.toDouble(),
-      );
-
-  // Repara registros propios grabados como "Sin Nombre" (o sin nombre) por el
-  // desajuste entre el displayName de Auth y el username de Firestore — ver
-  // AuthService.syncDisplayNameFromFirestore. Se dispara desde "editar
-  // perfil" al confirmar el nombre; solo toca eventos del propio uid.
-  Future<int> backfillMissingDisplayNames(String uid, String correctName) async {
-    if (useMockData) {
-      int fixed = 0;
-      for (var i = 0; i < _mockEvents.length; i++) {
-        final ev = _mockEvents[i];
-        if (ev.userId == uid && (ev.displayName == null || ev.displayName == 'Sin Nombre')) {
-          _mockEvents[i] = KKEvent(
-            id: ev.id,
-            userId: ev.userId,
-            displayName: correctName,
-            timestamp: ev.timestamp,
-            duration: ev.duration,
-            consistency: ev.consistency,
-            color: ev.color,
-            location: ev.location,
-            difficulty: ev.difficulty,
-            estimatedWeight: ev.estimatedWeight,
-            notes: ev.notes,
-            latitude: ev.latitude,
-            longitude: ev.longitude,
-          );
-          fixed++;
-        }
-      }
-      return fixed;
-    }
-
-    final snap = await _eventsRef.where('userId', isEqualTo: uid).get();
-    final toFix = snap.docs.where((doc) {
-      final name = doc.data().displayName;
-      return name == null || name == 'Sin Nombre';
-    }).toList();
-
-    for (int i = 0; i < toFix.length; i += 500) {
-      final batch = _db.batch();
-      for (final doc in toFix.skip(i).take(500)) {
-        batch.update(doc.reference, {'username': correctName});
-      }
-      await batch.commit();
-    }
-    return toFix.length;
+    _mockEvents.save();
   }
 
   // --- GESTIÓN DE LISTA BLANCA (WHITELIST) ---
