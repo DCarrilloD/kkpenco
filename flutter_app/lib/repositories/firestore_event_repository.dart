@@ -91,7 +91,7 @@ class FirestoreEventRepository implements EventRepository {
       userData?['achStats'] as Map<String, dynamic>?,
     ).fold(persistedEvent);
     final existingAchievements =
-        List<String>.from(userData?['achievements'] ?? const []);
+        List<String>.from(userData?['achievements'] as Iterable? ?? const []);
     final unlockedAchievements = evaluateUnlockedAchievements(
       existing: existingAchievements,
       stats: newStats,
@@ -317,7 +317,7 @@ class FirestoreEventRepository implements EventRepository {
             data?['currentStreak'] as int? ?? 0,
             (data?['lastPoop'] as Timestamp?)?.toDate(),
           ),
-          'maxStreak': data?['maxStreak'] ?? 0,
+          'maxStreak': data?['maxStreak'] as int? ?? 0,
         };
       }
     } catch (e) {

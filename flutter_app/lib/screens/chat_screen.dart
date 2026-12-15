@@ -420,7 +420,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   borderRadius: BorderRadius.circular(12),
                                   child: Builder(
                                     builder: (context) {
-                                      final path = msg.metadata!['imagePath']!;
+                                      final path = msg.metadata!['imagePath'] as String;
                                       final isRemote = path.startsWith('http://') || path.startsWith('https://');
                                       
                                       if (isRemote) {
@@ -592,7 +592,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final consistency = data['consistency'] ?? 'Normal';
     final location = data['location'] ?? 'Casa';
     final difficulty = data['difficulty'] ?? 3;
-    final colorStr = data['color'] ?? 'Marrón';
+    final colorStr = data['color'] as String? ?? 'Marrón';
     final poopColorHex = _getPoopColorHex(colorStr);
 
     return Container(

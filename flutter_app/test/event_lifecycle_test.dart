@@ -91,7 +91,7 @@ void main() {
 
       await dbService.sendDuelChallenge('rival_uid', 'Rival');
       var duels = await dbService.getActiveDuels(user.uid).first;
-      final duelId = duels.last['id'];
+      final duelId = duels.last['id'] as String;
       await dbService.acceptDuelChallenge(duelId);
 
       // 5 KKs del retador → primero a 5 gana

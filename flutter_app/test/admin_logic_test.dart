@@ -182,7 +182,7 @@ void main() {
 
         // Al llevar 99 eventos, no debe estar el logro 'year_poop_100'
         var userData = await dbService.getUserData(uid);
-        var achievements = List<String>.from(userData['achievements'] ?? []);
+        var achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('year_poop_100'), isFalse);
 
         // Añadir el evento número 100
@@ -202,7 +202,7 @@ void main() {
 
         // Ahora debe estar desbloqueado el logro 'year_poop_100'
         userData = await dbService.getUserData(uid);
-        achievements = List<String>.from(userData['achievements'] ?? []);
+        achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('year_poop_100'), isTrue);
         expect(achievements.contains('year_poop_200'), isFalse);
       });
@@ -218,7 +218,7 @@ void main() {
         await dbService.unlockAchievement(uid, 'invaders_expert', 'Usuario Arcade');
 
         final userData = await dbService.getUserData(uid);
-        final achievements = List<String>.from(userData['achievements'] ?? []);
+        final achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('invaders_expert'), isTrue);
       });
 
@@ -248,7 +248,7 @@ void main() {
 
         // Con 10 horas de sesión, se debe desbloquear 'time_marathoner_10h'
         var userData = await dbService.getUserData(uid);
-        var achievements = List<String>.from(userData['achievements'] ?? []);
+        var achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('time_marathoner_10h'), isTrue);
 
         // 2. Simular eventos en 12 franjas horarias distintas para 'all_day_active'
@@ -272,7 +272,7 @@ void main() {
 
         // Con 12 franjas horarias, se debe desbloquear 'all_day_active'
         userData = await dbService.getUserData(uid);
-        achievements = List<String>.from(userData['achievements'] ?? []);
+        achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('all_day_active'), isTrue);
       });
 
@@ -302,7 +302,7 @@ void main() {
         }
 
         var userData = await dbService.getUserData(uid);
-        var achievements = List<String>.from(userData['achievements'] ?? []);
+        var achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('monthly_consistency_12'), isTrue);
         expect(achievements.contains('four_seasons'), isTrue);
 
@@ -327,7 +327,7 @@ void main() {
         }
 
         userData = await dbService.getUserData(uid);
-        achievements = List<String>.from(userData['achievements'] ?? []);
+        achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('gps_nomad_30'), isTrue);
 
         // 3. Simular 100 días diferentes activos en el año (desbloqueará 'year_active_days_100')
@@ -352,7 +352,7 @@ void main() {
         }
 
         userData = await dbService.getUserData(uid);
-        achievements = List<String>.from(userData['achievements'] ?? []);
+        achievements = List<String>.from(userData['achievements'] as Iterable? ?? []);
         expect(achievements.contains('year_active_days_100'), isTrue);
         expect(achievements.contains('regularity_expert_100'), isTrue);
         expect(achievements.contains('weight_titan_100kg'), isTrue);

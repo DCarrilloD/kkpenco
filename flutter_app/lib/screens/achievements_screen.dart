@@ -36,7 +36,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
     try {
       final userData = await _dbService.getUserData(user.uid);
-      final List<dynamic> achievements = userData['achievements'] ?? [];
+      final achievements = userData['achievements'] as List<dynamic>? ?? [];
       final title = userData['equippedTitle'] as String?;
 
       if (!mounted) return;

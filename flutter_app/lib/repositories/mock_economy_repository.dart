@@ -80,7 +80,7 @@ class MockEconomyRepository implements EconomyRepository {
     try {
       final profile = await getUserZenProfile(userId);
       final kcoins = (profile['kcoins'] as num?)?.toInt() ?? 0;
-      final unlocked = List<String>.from(profile['unlockedSkins']);
+      final unlocked = List<String>.from(profile['unlockedSkins'] as Iterable);
 
       if (kcoins < cost || unlocked.contains(skin)) {
         return false;
