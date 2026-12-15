@@ -43,15 +43,15 @@ class MockChatRepository implements ChatRepository {
         final List<dynamic> list = await compute(_parseJsonBackground, chatJson);
         _messages.clear();
         _messages.addAll(list.map((m) => ChatMessage(
-          id: m['id'] ?? '',
-          userId: m['userId'] ?? '',
-          displayName: m['username'] ?? '',
-          content: m['content'] ?? '',
-          timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-          type: m['type'] ?? 'text',
+          id: m['id'] as String? ?? '',
+          userId: m['userId'] as String? ?? '',
+          displayName: m['username'] as String? ?? '',
+          content: m['content'] as String? ?? '',
+          timestamp: DateTime.tryParse(m['timestamp'] as String? ?? '') ?? DateTime.now(),
+          type: m['type'] as String? ?? 'text',
           reactions: Map<String, List<String>>.from(
             (m['reactions'] as Map<String, dynamic>? ?? {}).map(
-              (k, v) => MapEntry(k, List<String>.from(v ?? [])),
+              (k, v) => MapEntry(k, List<String>.from(v as Iterable? ?? [])),
             ),
           ),
           metadata: m['metadata'] as Map<String, dynamic>?,

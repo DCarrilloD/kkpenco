@@ -20,7 +20,7 @@ class AuthService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   // Email y tokens FCM, que solo lee el dueño (mismo doc que
-  // DatabaseService.privateDataRef)
+  // FirestoreProfileRepository._privateDataRef)
   DocumentReference<Map<String, dynamic>> _privateRef(String uid) =>
       _db.collection('users').doc(uid).collection('private').doc('data');
 
@@ -469,6 +469,10 @@ class AuthService {
     await user.updatePassword(newPassword);
   }
 
+  /// Si se puede entrar con Google: el modo simulado no tiene Firebase y
+  /// Windows no soporta google_sign_in.
+  bool get supportsGoogleSignIn => !useMockData;
+
   /// Si la cuenta entra con contraseña. Las de Google no tienen (BUG-3): se
   /// reautentican con Google y no pueden cambiar la contraseña.
   bool get usesPassword {
@@ -511,25 +515,6 @@ class AuthService {
     await user.reauthenticateWithCredential(cred);
   }
 
-  // Eliminar cuenta de Firebase Auth tras reautenticar (solo modo simulación;
-  // en producción el borrado completo lo hace deleteMyAccountRemote)
-  Future<void> deleteAccount(String? password) async {
-    if (useMockData) {
-      _mockCurrentUser = null;
-      _mockUserStreamController.add(null);
-      return;
-    }
-
-    // 1. Reautenticar
-    await reauthenticate(password);
-
-    // 2. Eliminar de Firebase Auth
-    final user = _auth.currentUser;
-    if (user != null) {
-      await user.delete();
-    }
-  }
-
   /// Autodestrucción real de la cuenta vía Cloud Function `deleteMyAccount`.
   /// El borrado debe ser server-side (Admin SDK): las reglas de Firestore no
   /// permiten al dueño borrar su doc de `users` ni sus eventos de más de 5
@@ -538,8 +523,15 @@ class AuthService {
   /// usuario de Auth. Aquí solo se llama y se cierra la sesión local (el
   /// usuario ya no existe en el servidor). Quien llama debe haber pasado
   /// antes por [reauthenticate]: con Google, repetirla aquí volvería a abrir
-  /// el selector de cuentas.
+  /// el selector de cuentas. En el modo simulado no hay Functions: se borran
+  /// los datos simulados del usuario y se cierra la sesión.
   Future<void> deleteMyAccountRemote() async {
+    if (useMockData) {
+      final uid = currentUser?.uid;
+      if (uid != null) await DatabaseService().deleteAllUserData(uid);
+      await signOut();
+      return;
+    }
     try {
       await FirebaseFunctions.instance
           .httpsCallable('deleteMyAccount')
@@ -557,6 +549,10 @@ class AuthService {
 
   // Gestión de biometría
   static const String _biometricPrefKey = 'biometrics_enabled';
+
+  /// En el modo simulado no se usa la huella real: la UI muestra un diálogo
+  /// que la imita.
+  bool get simulatesBiometrics => useMockData;
 
   Future<bool> isBiometricEnabled() async {
     try {

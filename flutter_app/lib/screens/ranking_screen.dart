@@ -149,7 +149,7 @@ class _RankingScreenState extends State<RankingScreen> {
                                   height: 28,
                                   width: double.infinity,
                                   child: ElevatedButton(
-                                    onPressed: _isActionLoading ? null : () => _acceptChallenge(duel['id']),
+                                    onPressed: _isActionLoading ? null : () => _acceptChallenge(duel['id'] as String),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: Colors.green[800],
                                       padding: EdgeInsets.zero,
@@ -342,7 +342,7 @@ class _RankingScreenState extends State<RankingScreen> {
                                             children: [
                                               Flexible(
                                                 child: Text(
-                                                  user['username'],
+                                                  user['username'] as String,
                                                   style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
                                                   overflow: TextOverflow.ellipsis,
                                                 ),
@@ -378,14 +378,14 @@ class _RankingScreenState extends State<RankingScreen> {
                                           tooltip: 'Empujar racha',
                                           constraints: const BoxConstraints(),
                                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                                          onPressed: () => _sendNudge(user['uid'], user['username'], streak),
+                                          onPressed: () => _sendNudge(user['uid'] as String, user['username'] as String, streak),
                                         ),
                                       IconButton(
                                         icon: const Icon(Icons.compare_arrows_rounded, color: Colors.amberAccent, size: 18),
                                         tooltip: 'Desafiar a Duelo',
                                         constraints: const BoxConstraints(),
                                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                                        onPressed: () => _sendChallenge(user['uid'], user['username']),
+                                        onPressed: () => _sendChallenge(user['uid'] as String, user['username'] as String),
                                       ),
                                     ],
                                     const SizedBox(width: 4),
@@ -515,12 +515,12 @@ class _RankingScreenState extends State<RankingScreen> {
             children: [
               if (showNudge)
                 GestureDetector(
-                  onTap: () => _sendNudge(user['uid'], username, streak),
+                  onTap: () => _sendNudge(user['uid'] as String, username, streak),
                   child: const Icon(Icons.flash_on_rounded, color: Colors.orangeAccent, size: 14),
                 ),
               if (showNudge) const SizedBox(width: 8),
               GestureDetector(
-                onTap: () => _sendChallenge(user['uid'], username),
+                onTap: () => _sendChallenge(user['uid'] as String, username),
                 child: const Icon(Icons.compare_arrows_rounded, color: Colors.amberAccent, size: 14),
               ),
             ],

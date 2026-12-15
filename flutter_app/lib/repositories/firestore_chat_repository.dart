@@ -123,7 +123,7 @@ class FirestoreChatRepository implements ChatRepository {
       final data = snapshot.data() as Map<String, dynamic>;
       final reactionsData = data['reactions'] as Map<String, dynamic>? ?? {};
 
-      final currentList = List<String>.from(reactionsData[emoji] ?? []);
+      final currentList = List<String>.from(reactionsData[emoji] as Iterable? ?? []);
       final bool isAdding = !currentList.contains(userId);
       wasAdded = isAdding;
       if (currentList.contains(userId)) {
@@ -196,7 +196,7 @@ class FirestoreChatRepository implements ChatRepository {
         final timestamp = doc.data()['timestamp'] as Timestamp?;
         if (timestamp != null &&
             DateTime.now().difference(timestamp.toDate()).inSeconds < 8) {
-          map[doc.id] = doc.data()['username'] ?? 'Usuario';
+          map[doc.id] = doc.data()['username'] as String? ?? 'Usuario';
         }
       }
       return map;

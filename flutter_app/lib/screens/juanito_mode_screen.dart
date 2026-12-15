@@ -1313,7 +1313,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
                 builder: (context) {
                   final filteredPowerups = powerupsList.where((item) {
                     if (_selectedGameFilter == 'todos') return true;
-                    final List<String> games = List<String>.from(item['games'] ?? []);
+                    final List<String> games = List<String>.from(item['games'] as Iterable? ?? []);
                     if (_selectedGameFilter == 'caca_catch' && games.contains('Caca Catch')) return true;
                     if (_selectedGameFilter == 'flappy_poop' && games.contains('Flappy Poop')) return true;
                     if (_selectedGameFilter == 'toilet_jump' && games.contains('Toilet Jump')) return true;

@@ -91,17 +91,17 @@ class MockEventRepository implements EventRepository {
         final List<dynamic> list = await compute(_parseJsonBackground, eventsJson);
         _events.clear();
         _events.addAll(list.map((m) => KKEvent(
-          id: m['id'] ?? '',
-          userId: m['userId'] ?? '',
-          displayName: m['username'],
-          timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-          duration: m['duration'],
+          id: m['id'] as String? ?? '',
+          userId: m['userId'] as String? ?? '',
+          displayName: m['username'] as String?,
+          timestamp: DateTime.tryParse(m['timestamp'] as String? ?? '') ?? DateTime.now(),
+          duration: m['duration'] as int?,
           consistency: Consistency.values.firstWhere((c) => c.name == m['consistency'] || c.displayName == m['consistency'], orElse: () => Consistency.normal),
           color: PoopColor.values.firstWhere((c) => c.name == m['color'] || c.displayName == m['color'], orElse: () => PoopColor.cafe),
           location: LocationTag.values.firstWhere((c) => c.name == m['location'] || c.displayName == m['location'], orElse: () => LocationTag.casa),
-          difficulty: m['difficulty'] ?? 3,
-          estimatedWeight: (m['estimatedWeight'] ?? 150.0).toDouble(),
-          notes: m['notes'],
+          difficulty: m['difficulty'] as int? ?? 3,
+          estimatedWeight: (m['estimatedWeight'] as num? ?? 150.0).toDouble(),
+          notes: m['notes'] as String?,
           latitude: m['latitude'] != null ? (m['latitude'] as num).toDouble() : null,
           longitude: m['longitude'] != null ? (m['longitude'] as num).toDouble() : null,
         )));
@@ -116,7 +116,7 @@ class MockEventRepository implements EventRepository {
           'uid': m['uid'] ?? '',
           'username': m['username'] ?? '',
           'poopCount': m['poopCount'] ?? 0,
-          'lastPoop': DateTime.tryParse(m['lastPoop'] ?? '') ?? DateTime.now(),
+          'lastPoop': DateTime.tryParse(m['lastPoop'] as String? ?? '') ?? DateTime.now(),
           'currentStreak': m['currentStreak'] ?? 0,
           'maxStreak': m['maxStreak'] ?? 0,
         }));
@@ -365,7 +365,7 @@ class MockEventRepository implements EventRepository {
       bool found = false;
       for (var user in _rankings) {
         if (user['uid'] == userId) {
-          final currentMax = user['maxStreak'] ?? 0;
+          final currentMax = user['maxStreak'] as int? ?? 0;
           user['currentStreak'] = streak;
           user['maxStreak'] = streak > currentMax ? streak : currentMax;
           found = true;
@@ -398,7 +398,7 @@ class MockEventRepository implements EventRepository {
         userRank['currentStreak'] as int? ?? 0,
         userRank['lastPoop'] as DateTime?,
       ),
-      'maxStreak': userRank['maxStreak'] ?? 0,
+      'maxStreak': userRank['maxStreak'] as int? ?? 0,
     };
   }
 

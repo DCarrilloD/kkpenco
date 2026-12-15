@@ -54,11 +54,11 @@ class ChatMessage {
 
     return ChatMessage(
       id: doc.id,
-      userId: data['userId'] ?? '',
+      userId: data['userId'] as String? ?? '',
       displayName: data['username'] as String? ?? 'Desconocido',
-      content: data['content'] ?? '',
+      content: data['content'] as String? ?? '',
       timestamp: (data['timestamp'] as Timestamp).toDate(),
-      type: data['type'] ?? 'text',
+      type: data['type'] as String? ?? 'text',
       reactions: reactionsMap,
       metadata: data['metadata'] as Map<String, dynamic>?,
       senderUid: data['senderUid'] as String?,

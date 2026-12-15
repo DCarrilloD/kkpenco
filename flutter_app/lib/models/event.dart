@@ -217,26 +217,26 @@ class KKEvent {
 
   factory KKEvent.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
-    final consistencyVal = Consistency.fromString(data['consistency'] ?? 'Normal');
-    final durationVal = data['duration'];
-    final difficultyVal = data['difficulty'] ?? 3;
+    final consistencyVal = Consistency.fromString(data['consistency'] as String? ?? 'Normal');
+    final durationVal = data['duration'] as int?;
+    final difficultyVal = data['difficulty'] as int? ?? 3;
 
     return KKEvent(
       id: doc.id,
-      userId: data['userId'] ?? '',
+      userId: data['userId'] as String? ?? '',
       displayName: data['username'] as String?,
       timestamp: (data['timestamp'] as Timestamp).toDate(),
       duration: durationVal,
       consistency: consistencyVal,
-      color: PoopColor.fromString(data['color'] ?? 'Marrón'),
-      location: LocationTag.fromString(data['location'] ?? 'Casa'),
+      color: PoopColor.fromString(data['color'] as String? ?? 'Marrón'),
+      location: LocationTag.fromString(data['location'] as String? ?? 'Casa'),
       difficulty: difficultyVal,
-      estimatedWeight: (data['estimatedWeight'] ?? calculateWeight(
+      estimatedWeight: (data['estimatedWeight'] as num? ?? calculateWeight(
         consistency: consistencyVal,
         durationSeconds: durationVal,
         difficulty: difficultyVal,
       )).toDouble(),
-      notes: data['notes'],
+      notes: data['notes'] as String?,
       latitude: data['latitude'] != null ? (data['latitude'] as num).toDouble() : null,
       longitude: data['longitude'] != null ? (data['longitude'] as num).toDouble() : null,
     );

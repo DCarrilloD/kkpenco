@@ -102,7 +102,7 @@ class FirestoreEconomyRepository implements EconomyRepository {
     if (_capitalistDone.contains(userId)) return;
     final doc = await _db.collection('users').doc(userId).get();
     final data = doc.data();
-    final achievements = List<String>.from(data?['achievements'] ?? const []);
+    final achievements = List<String>.from(data?['achievements'] as Iterable? ?? const []);
     if (achievements.contains('caca_capitalist')) {
       _capitalistDone.add(userId);
     } else if ((data?['kcoins'] as int? ?? 0) >= 500) {
@@ -207,7 +207,7 @@ class FirestoreEconomyRepository implements EconomyRepository {
     try {
       final userRef = _db.collection('users').doc(userId);
       final snap = await userRef.get();
-      final list = List<String>.from(snap.data()?['achievements'] ?? []);
+      final list = List<String>.from(snap.data()?['achievements'] as Iterable? ?? []);
       if (!list.contains(achievementId)) {
         await userRef.set({
           'achievements': FieldValue.arrayUnion([achievementId]),

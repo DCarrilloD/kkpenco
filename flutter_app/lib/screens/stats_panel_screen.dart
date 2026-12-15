@@ -471,15 +471,15 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
 
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: clasRowIndex)).value = IntCellValue(i + 1);
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: clasRowIndex)).value = TextCellValue(username);
-        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: clasRowIndex)).value = IntCellValue(stats['total']);
-        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: clasRowIndex)).value = DoubleCellValue(double.parse((stats['totalWeight'] / 1000.0).toStringAsFixed(2)));
+        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: clasRowIndex)).value = IntCellValue(stats['total'] as int);
+        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: clasRowIndex)).value = DoubleCellValue(double.parse(((stats['totalWeight'] as num) / 1000.0).toStringAsFixed(2)));
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: clasRowIndex)).value = DoubleCellValue(double.parse((stats['avgWeight'] as double).toStringAsFixed(1)));
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: clasRowIndex)).value = DoubleCellValue(double.parse((stats['avgDifficulty'] as double).toStringAsFixed(1)));
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: clasRowIndex)).value = DoubleCellValue(double.parse(((stats['avgDuration'] as double) / 60.0).toStringAsFixed(1)));
         sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: clasRowIndex)).value = IntCellValue(streak);
-        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: clasRowIndex)).value = TextCellValue(stats['favConsistency']);
-        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: clasRowIndex)).value = TextCellValue(stats['favLocation']);
-        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 10, rowIndex: clasRowIndex)).value = TextCellValue(stats['favColor']);
+        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: clasRowIndex)).value = TextCellValue(stats['favConsistency'] as String);
+        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: clasRowIndex)).value = TextCellValue(stats['favLocation'] as String);
+        sheetClasificacion.cell(CellIndex.indexByColumnRow(columnIndex: 10, rowIndex: clasRowIndex)).value = TextCellValue(stats['favColor'] as String);
 
         clasRowIndex++;
       }
@@ -501,13 +501,13 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
       }
 
       final records = _calculateAnnualRecords(_filteredEvents);
-      final KKEvent? heaviest = records['heaviest'];
-      final KKEvent? longest = records['longest'];
-      final KKEvent? shortest = records['shortest'];
-      final KKEvent? earliest = records['earliest'];
-      final KKEvent? latest = records['latest'];
-      final String streakUser = records['streakUser'] ?? 'N/A';
-      final int maxStreak = records['maxStreak'] ?? 0;
+      final heaviest = records['heaviest'] as KKEvent?;
+      final longest = records['longest'] as KKEvent?;
+      final shortest = records['shortest'] as KKEvent?;
+      final earliest = records['earliest'] as KKEvent?;
+      final latest = records['latest'] as KKEvent?;
+      final String streakUser = records['streakUser'] as String? ?? 'N/A';
+      final int maxStreak = records['maxStreak'] as int? ?? 0;
 
       final recordRows = [
         [
@@ -967,13 +967,13 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
     final records = _calculateAnnualRecords(_filteredEvents);
     if (records.isEmpty) return const SizedBox.shrink();
 
-    final KKEvent? heaviest = records['heaviest'];
-    final KKEvent? longest = records['longest'];
-    final KKEvent? shortest = records['shortest'];
-    final KKEvent? earliest = records['earliest'];
-    final KKEvent? latest = records['latest'];
-    final String streakUser = records['streakUser'] ?? 'N/A';
-    final int maxStreak = records['maxStreak'] ?? 0;
+    final heaviest = records['heaviest'] as KKEvent?;
+    final longest = records['longest'] as KKEvent?;
+    final shortest = records['shortest'] as KKEvent?;
+    final earliest = records['earliest'] as KKEvent?;
+    final latest = records['latest'] as KKEvent?;
+    final String streakUser = records['streakUser'] as String? ?? 'N/A';
+    final int maxStreak = records['maxStreak'] as int? ?? 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1370,8 +1370,8 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
     final selectedEvents = filteredMap[_selectedUserId!] ?? [];
     final stats = _calculateStats(selectedEvents);
     final patterns = _calculateTemporalPatterns(selectedEvents);
-    final String mostProductiveDay = patterns['mostProductiveDay'];
-    final String mostProductiveHour = patterns['mostProductiveHour'];
+    final String mostProductiveDay = patterns['mostProductiveDay'] as String;
+    final String mostProductiveHour = patterns['mostProductiveHour'] as String;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1421,9 +1421,9 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
             children: [
               _buildDetailItem('Media Semanal', '${(stats['weeklyAvg'] as double).toStringAsFixed(1)} / sem'),
               _buildDetailItem('Promedio Dificultad', '${(stats['avgDifficulty'] as double).toStringAsFixed(1)} / 5'),
-              _buildDetailItem('Consistencia Favorita', stats['favConsistency']),
-              _buildDetailItem('Ubicación Favorita', stats['favLocation']),
-              _buildDetailItem('Color Favorito', stats['favColor']),
+              _buildDetailItem('Consistencia Favorita', stats['favConsistency'] as String),
+              _buildDetailItem('Ubicación Favorita', stats['favLocation'] as String),
+              _buildDetailItem('Color Favorito', stats['favColor'] as String),
               _buildDetailItem('Duración Promedio', '${(stats['avgDuration'] as double).toStringAsFixed(0)} seg'),
             ],
           ),

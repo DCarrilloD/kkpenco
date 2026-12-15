@@ -16,6 +16,7 @@ import '../utils/text_limits.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/push_notification_service.dart';
+import '../models/app_user.dart';
 import '../models/event.dart';
 import 'stats_panel_screen.dart';
 import 'biometric_simulation_dialog.dart';
@@ -138,7 +139,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final isSupported = await _localAuth.isDeviceSupported();
         bool authenticated = false;
 
-        if (useMockData || (!canCheck && !isSupported)) {
+        if (_authService.simulatesBiometrics || (!canCheck && !isSupported)) {
           // Fallback en Windows/Simulador
           if (mounted) {
             authenticated = await showDialog<bool>(
@@ -547,7 +548,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       final file = File(result.files.single.path!);
       final content = await file.readAsString();
-      final List<dynamic> decoded = jsonDecode(content);
+      final decoded = jsonDecode(content) as List<dynamic>;
 
       final user = _authService.currentUser;
       if (user == null) throw Exception("Usuario no autenticado");
@@ -574,8 +575,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           id: '',
           userId: user.uid,
           displayName: m['username'] as String?,
-          timestamp: DateTime.tryParse(m['timestamp'] ?? '') ?? DateTime.now(),
-          duration: m['duration'],
+          timestamp: DateTime.tryParse(m['timestamp'] as String? ?? '') ?? DateTime.now(),
+          duration: m['duration'] as int?,
           consistency: Consistency.values.firstWhere(
             (c) => c.name == m['consistency'] || c.displayName == m['consistency'],
             orElse: () => Consistency.normal,
@@ -588,9 +589,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             (c) => c.name == m['location'] || c.displayName == m['location'],
             orElse: () => LocationTag.casa,
           ),
-          difficulty: m['difficulty'] ?? 3,
-          estimatedWeight: (m['estimatedWeight'] ?? 150.0).toDouble(),
-          notes: m['notes'],
+          difficulty: m['difficulty'] as int? ?? 3,
+          estimatedWeight: (m['estimatedWeight'] as num? ?? 150.0).toDouble(),
+          notes: m['notes'] as String?,
           latitude: m['latitude'] != null ? (m['latitude'] as num).toDouble() : null,
           longitude: m['longitude'] != null ? (m['longitude'] as num).toDouble() : null,
         ));
@@ -677,7 +678,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       barrierDismissible: false,
       builder: (context) => _DeleteAccountDialog(
         authService: _authService,
-        dbService: _dbService,
       ),
     );
 
@@ -695,7 +695,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_biometricsEnabled) {
       try {
         bool authenticated = false;
-        if (useMockData) {
+        if (_authService.simulatesBiometrics) {
           authenticated = await showDialog<bool>(
             context: context,
             builder: (context) => const BiometricSimulationDialog(
@@ -867,7 +867,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _UserProfileCard extends StatelessWidget {
-  final dynamic user;
+  final AppUser user;
   final String? equippedTitle;
   final int userStreak;
   final VoidCallback onEditProfile;
@@ -948,7 +948,7 @@ class _UserProfileCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                user.displayName ?? 'Sin Nombre',
+                user.displayName,
                 style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
               ),
               const SizedBox(width: 8),
@@ -1459,11 +1459,9 @@ class _DangerZone extends StatelessWidget {
 
 class _DeleteAccountDialog extends StatefulWidget {
   final AuthService authService;
-  final DatabaseService dbService;
 
   const _DeleteAccountDialog({
     required this.authService,
-    required this.dbService,
   });
 
   @override
@@ -1500,22 +1498,16 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       final user = widget.authService.currentUser;
       if (user == null) throw Exception("Usuario no identificado");
 
-      if (useMockData) {
-        await widget.authService.reauthenticate(password);
-        await widget.dbService.deleteAllUserData(user.uid);
-        await widget.authService.deleteAccount(password);
-      } else {
-        // Primero confirmar la identidad: con Google, cerrar el selector es
-        // habitual y no debe dejar el móvil sin pushes (BUG-3)
-        await widget.authService.reauthenticate(password);
-        // Este dispositivo deja de ser destinatario de pushes
-        await PushNotificationService().unregisterDeviceForUser(user.uid);
-        unregisteredUid = user.uid;
-        // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
-        // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
-        // con las reglas de Firestore y fallaba siempre.
-        await widget.authService.deleteMyAccountRemote();
-      }
+      // Primero confirmar la identidad: con Google, cerrar el selector es
+      // habitual y no debe dejar el móvil sin pushes (BUG-3)
+      await widget.authService.reauthenticate(password);
+      // Este dispositivo deja de ser destinatario de pushes
+      await PushNotificationService().unregisterDeviceForUser(user.uid);
+      unregisteredUid = user.uid;
+      // El borrado real (datos + Storage + Auth) lo hace la Cloud Function
+      // deleteMyAccount con el Admin SDK; el batch de cliente era imposible
+      // con las reglas de Firestore y fallaba siempre.
+      await widget.authService.deleteMyAccountRemote();
 
       if (mounted) {
         Navigator.pop(context, true);
