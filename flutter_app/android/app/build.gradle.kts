@@ -29,10 +29,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     signingConfigs {
         // Solo si existe key.properties (no está en git): en CI se firma con debug.
         if (keystorePropertiesFile.exists()) {
@@ -78,6 +74,14 @@ gradle.taskGraph.whenReady {
         throw GradleException(
             "Falta android/key.properties: el AAB de release no puede firmarse con la clave de debug (SEG-7)."
         )
+    }
+}
+
+// Kotlin 2.3 ya no admite kotlinOptions.jvmTarget (mismo bloque que la
+// plantilla de Flutter 3.44)
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

@@ -30,6 +30,14 @@ class PushNotificationService {
 
   // Getter y no campo: en el modo simulado (Windows) no hay Firebase y
   // FirebaseMessaging.instance lanzaría ya al crear el servicio.
+  //
+  // firebase_messaging 17 marca getToken/onTokenRefresh/deleteToken como
+  // obsoletos en favor de register()/onRegistered/unregister(), que piden
+  // un opt-in (firebase_messaging_installation_id_enabled en el manifest).
+  // Siguen funcionando mientras no se active: el opt-in los anula del todo
+  // y register() da el FID, no el token FCM, así que migrar exige cambiar
+  // también functions/index.js (envía a los fcmTokens guardados) y probarlo
+  // en un móvil real (deuda de la Fase 7.7).
   FirebaseMessaging get _firebaseMessaging => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
@@ -87,6 +95,7 @@ class PushNotificationService {
   Future<void> registerDeviceForUser(String uid) async {
     if (useMockData) return;
     try {
+      // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
       final token = await _firebaseMessaging.getToken();
       if (token != null) {
         await DatabaseService().saveFcmToken(uid, token);
@@ -95,6 +104,7 @@ class PushNotificationService {
       // Cancelar la suscripción anterior: sin esto, tras un cambio de cuenta
       // una renovación de token se escribiría en el doc de AMBOS usuarios.
       await _tokenRefreshSub?.cancel();
+      // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
       _tokenRefreshSub = _firebaseMessaging.onTokenRefresh.listen((newToken) {
         final previous = _currentToken;
         _currentToken = newToken;
@@ -120,11 +130,13 @@ class PushNotificationService {
       await _foregroundSub?.cancel();
       _foregroundSub = null;
       _initialized = false;
+      // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
       final token = _currentToken ?? await _firebaseMessaging.getToken();
       _currentToken = null;
       if (token != null) {
         await DatabaseService().clearFcmToken(uid, token);
       }
+      // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
       await _firebaseMessaging.deleteToken();
     } catch (e) {
       debugPrint('Error al des-registrar el token FCM: $e');
@@ -151,6 +163,7 @@ class PushNotificationService {
   }
 
   Future<String?> getToken() async {
+    // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
     return await _firebaseMessaging.getToken();
   }
 }
