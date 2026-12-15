@@ -8,8 +8,10 @@ abstract class AdminRepository {
   /// Si [uid] tiene el rol de admin. Sin uid, o si no se puede leer, false.
   Future<bool> isAdminUser(String? uid);
 
-  /// La lista blanca en tiempo real, las altas más recientes primero. Cada
-  /// entrada es un mapa con `email`, `role`, `registered` y `addedAt`.
+  /// La lista blanca en tiempo real. Cada entrada es un mapa con `email`,
+  /// `role`, `registered` y `addedAt`. En Firestore van primero las altas más
+  /// recientes; el mock añade al final y sus dos correos de ejemplo no traen
+  /// `addedAt`.
   Stream<List<Map<String, dynamic>>> getAuthorizedEmails();
 
   /// Autoriza [email] con [role]. Lanza una `Exception` con el motivo, en

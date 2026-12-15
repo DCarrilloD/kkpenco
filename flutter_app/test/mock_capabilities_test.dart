@@ -61,5 +61,7 @@ void main() {
     expect(auth.currentUser, isNull);
     expect(await db.getUserEvents(uid), isEmpty);
     expect((await db.getUserData(uid))['equippedTitle'], isNull);
+    final ranking = await db.getRanking().first;
+    expect(ranking.map((u) => u['uid']), isNot(contains(uid)));
   });
 }
