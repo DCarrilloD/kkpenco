@@ -174,6 +174,23 @@ void main() {
     expect(Achievement.kcoinsWithBuff(100, null), 100);
   });
 
+  test('cada minijuego da su logro al pasar su umbral, y solo entonces', () {
+    // Límites exactos: "más de" 50 y 100; "llegar a" 25 y 1000 m
+    expect(Achievement.gameAchievementFor('caca_catch', 50), isNull);
+    expect(Achievement.gameAchievementFor('caca_catch', 51), 'high_scorer');
+    expect(Achievement.gameAchievementFor('flappy_poop', 24), isNull);
+    expect(Achievement.gameAchievementFor('flappy_poop', 25), 'flappy_expert');
+    expect(Achievement.gameAchievementFor('toilet_jump', 999), isNull);
+    expect(Achievement.gameAchievementFor('toilet_jump', 1000), 'jump_master');
+    expect(Achievement.gameAchievementFor('poop_invaders', 100), isNull);
+    expect(Achievement.gameAchievementFor('poop_invaders', 101), 'invaders_expert');
+    expect(Achievement.gameAchievementFor('otro_juego', 99999), isNull);
+    // Todos los ids existen en la lista de logros, en la categoría de juegos
+    for (final id in ['high_scorer', 'flappy_expert', 'jump_master', 'invaders_expert']) {
+      expect(Achievement.list.singleWhere((a) => a.id == id).category, AchievementCategory.games);
+    }
+  });
+
   test('unlockAchievement no duplica y conserva first_poop por defecto', () async {
     await repo.unlockAchievement(uid, 'critic');
     await repo.unlockAchievement(uid, 'critic');

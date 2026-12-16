@@ -185,7 +185,11 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     }
   }
 
+  // Llega al terminar cada partida de los cuatro minijuegos (onSaveHighScore):
+  // además del récord, concede el logro del juego si la puntuación llega
   Future<void> _saveHighScore(String key, int score) async {
+    final achievementId = Achievement.gameAchievementFor(key, score);
+    if (achievementId != null) unawaited(_unlockGameAchievement(achievementId));
     try {
       final prefs = await SharedPreferences.getInstance();
       final currentHigh = prefs.getInt('high_score_$key') ?? 0;
@@ -467,12 +471,16 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     _pendingKcoins += coins;
   }
 
-  // Poop Invaders: vencer al Virus Supremo da el logro invaders_champion
-  // (unlockAchievement no duplica si ya lo tiene)
-  Future<void> _unlockInvadersChampion() async {
+  // Logros de minijuego ya pedidos en esta sesión: unlockAchievement no
+  // duplica, pero así no se lee el perfil al terminar cada partida
+  final Set<String> _requestedGameAchievements = {};
+
+  // Concede un logro de minijuego (ver Achievement.gameAchievementFor y,
+  // para invaders_champion, el callback del Virus Supremo)
+  Future<void> _unlockGameAchievement(String achievementId) async {
     final user = _authService.currentUser;
-    if (user == null) return;
-    await _dbService.unlockAchievement(user.uid, 'invaders_champion', null);
+    if (user == null || !_requestedGameAchievements.add(achievementId)) return;
+    await _dbService.unlockAchievement(user.uid, achievementId, null);
   }
 
   Future<void> _flushKcoins() async {
@@ -492,9 +500,18 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     }
   }
 
+  // Los cuatro minijuegos: entrar en cualquiera da «Iniciación Zen»
+  static const Set<ActiveGame> _minigames = {
+    ActiveGame.cacaCatch,
+    ActiveGame.flappyPoop,
+    ActiveGame.toiletJump,
+    ActiveGame.poopInvaders,
+  };
+
   void _selectGame(ActiveGame game) {
     HapticFeedback.mediumImpact();
     _consumeOneTimePowerups(game);
+    if (_minigames.contains(game)) unawaited(_unlockGameAchievement('zen_player'));
     setState(() {
       _activeGame = game;
     });
@@ -759,7 +776,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
               onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('poop_invaders', score),
-              onVirusDefeated: _unlockInvadersChampion,
+              onVirusDefeated: () => unawaited(_unlockGameAchievement('invaders_champion')),
             ),
           );
       case ActiveGame.storeMenu:
