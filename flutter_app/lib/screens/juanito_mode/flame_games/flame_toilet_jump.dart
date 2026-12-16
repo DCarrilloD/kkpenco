@@ -57,6 +57,9 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
   Future<void> onLoad() async {
     super.onLoad();
 
+    // Texturas de plataformas y objetos, antes de crear las primeras
+    await JumpPlatform.preload();
+
     world = World();
     cameraComponent = CameraComponent(world: world)..viewfinder.anchor = Anchor.center;
     
@@ -452,16 +455,77 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
   double platformVx = 100.0;
   double springScale = 1.0;
 
+  /// La frágil, al romperse, se parte en dos trozos que caen; desaparece
+  /// pasado este tiempo
+  static const double breakDuration = 0.45;
+  double _breakTime = 0;
+
+  // Desde el último aterrizaje (para hundirse un poco); empieza quieta
+  double _sinceLand = 10;
+  double _time = 0;
+
+  ui.Image? _image;
+  ui.Image? _itemImage;
+
   JumpPlatform({required double xPos, required double yPos, required this.type, required this.item}) {
     position = Vector2(xPos, yPos);
     size = Vector2(55, 10);
     add(RectangleHitbox());
   }
 
+  // --- Texturas, con el estilo de la portada (ver GamePalette) ---
+  // Margen alrededor de la plataforma (55 x 10) dentro de su textura
+  static const double _padX = 4;
+  static const double _padTop = 4;
+  static const double _padBottom = 6;
+  // Textura de los objetos: 24 x 30, con la base en el centro de abajo
+  static const double _itemWidth = 24;
+  static const double _itemHeight = 30;
+  static const double _itemBase = 28;
+
+  static Future<ui.Image> _texture(PlatformType type) =>
+      SpriteCache.getOrCreate('jump_platform|${type.name}', 55 + 2 * _padX, 10 + _padTop + _padBottom, (canvas) {
+        canvas.translate(_padX, _padTop);
+        _paintPlatform(canvas, type);
+      });
+
+  static Future<ui.Image?> _itemTexture(ItemType item) async {
+    if (item == ItemType.none) return null;
+    return SpriteCache.getOrCreate('jump_item|${item.name}', _itemWidth, _itemHeight, (canvas) {
+      canvas.translate(_itemWidth / 2, _itemBase);
+      _paintItem(canvas, item);
+    });
+  }
+
+  /// Prepara las texturas de todas las plataformas y objetos; el juego lo
+  /// llama al cargar
+  static Future<void> preload() async {
+    await Future.wait([
+      for (final type in PlatformType.values) _texture(type),
+      for (final item in ItemType.values) _itemTexture(item),
+    ]);
+  }
+
+  /// Cuánto se hunde (px) [t] segundos después de aterrizar: baja, rebota
+  /// un poco y se queda quieta
+  static double landDip(double t) => 3 * exp(-14 * t) * cos(22 * t);
+
+  @override
+  Future<void> onLoad() async {
+    _image = await _texture(type);
+    _itemImage = await _itemTexture(item);
+  }
+
   @override
   void update(double dt) {
     super.update(dt);
-    if (broken) return;
+    _time += dt;
+    if (broken) {
+      _breakTime += dt;
+      if (_breakTime >= breakDuration) removeFromParent();
+      return;
+    }
+    _sinceLand += dt;
 
     springScale += (1.0 - springScale) * 5.0 * dt;
 
@@ -497,18 +561,19 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
           other.availableDoubleJumps = 1;
 
           if (type == PlatformType.fragile) {
-            broken = true;
+            broken = true; // se parte y cae; update la quita después
             GameAudio.play('hit.wav', volume: 0.4);
             HapticFeedback.vibrate();
-            removeFromParent();
             return; // No bounce
           } else if (type == PlatformType.superSpring) {
+            _sinceLand = 0;
             other.velocityY = -550.0 * jumpMultiplier;
             other.scaleModY = 0.3;
             other.scaleModX = 1.7;
             GameAudio.play('jump.wav', volume: 0.4);
             HapticFeedback.heavyImpact();
           } else {
+            _sinceLand = 0;
             other.velocityY = -280.0 * jumpMultiplier;
             other.scaleModY = 0.6;
             other.scaleModX = 1.4;
@@ -535,42 +600,183 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
     }
   }
 
+  // Cada mitad de la frágil, con su margen, partida por la grieta del centro
+  static const Rect _leftHalf = Rect.fromLTRB(-_padX, -_padTop, 27.5, 10 + _padBottom);
+  static const Rect _rightHalf = Rect.fromLTRB(27.5, -_padTop, 55 + _padX, 10 + _padBottom);
+
   @override
   void render(Canvas canvas) {
-    if (broken) return;
-
-    Paint pPaint = Paint()..color = Colors.greenAccent[700]!;
-    if (type == PlatformType.moving) {
-      pPaint.color = Colors.blueAccent[400]!;
-    } else if (type == PlatformType.fragile) {
-      pPaint.color = Colors.brown[600]!;
-    } else if (type == PlatformType.superSpring) {
-      pPaint.color = Colors.redAccent[400]!;
+    final img = _image;
+    if (img == null) return;
+    if (broken) {
+      _renderBroken(canvas, img);
+      return;
     }
-
-    final rrect = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, size.x, size.y), const Radius.circular(5));
-    canvas.drawRRect(rrect, pPaint);
-    canvas.drawRRect(rrect, Paint()..color = Colors.white24..style = PaintingStyle.stroke);
-
-    if (item != ItemType.none && !itemUsed) {
-      canvas.save();
-      canvas.translate(size.x / 2, -4);
-      
-      if (item == ItemType.spring) {
-        canvas.scale(1.0, springScale);
-        final springPaint = Paint()..color = Colors.grey[400]!..strokeWidth = 2.0..style = PaintingStyle.stroke;
-        final Path springPath = Path()..moveTo(-6, 0)..lineTo(6, -2)..lineTo(-5, -5)..lineTo(5, -8)..lineTo(-6, -11)..lineTo(6, -13);
-        canvas.drawPath(springPath, springPaint);
-        canvas.drawRect(const Rect.fromLTWH(-8, -15, 16, 2.5), Paint()..color = Colors.redAccent);
-      } else if (item == ItemType.jetpack) {
-        canvas.drawRect(const Rect.fromLTWH(-5, -14, 10, 14), Paint()..color = Colors.grey[500]!);
-        canvas.drawPath(Path()..moveTo(0, -18)..lineTo(5, -14)..lineTo(-5, -14)..close(), Paint()..color = Colors.redAccent);
-      } else if (item == ItemType.balloon) {
-        final balloonPaint = Paint()..shader = ui.Gradient.radial(const Offset(-2, -27), 12, [Colors.red[300]!, Colors.red[700]!]);
-        canvas.drawOval(Rect.fromCenter(center: const Offset(0, -24), width: 12, height: 16), balloonPaint);
-        canvas.drawLine(const Offset(0, -14), const Offset(0, 0), Paint()..color = Colors.white54..strokeWidth = 0.8);
+    canvas.save();
+    canvas.translate(0, landDip(_sinceLand));
+    SpriteCache.draw(canvas, img, const Offset(-_padX, -_padTop));
+    final itemImg = _itemImage;
+    if (itemImg != null && !itemUsed) {
+      // El objeto, de pie en el centro de la plataforma
+      canvas.translate(size.x / 2, 0);
+      switch (item) {
+        case ItemType.spring:
+          canvas.scale(1.0, springScale);
+        case ItemType.jetpack:
+          canvas.translate(0, -1.5 - 1.5 * sin(_time * 4)); // flota
+        case ItemType.balloon:
+          canvas.rotate(sin(_time * 2.5) * 0.12); // se mece sobre el hilo
+        case ItemType.none:
+          break;
       }
+      SpriteCache.draw(canvas, itemImg, const Offset(-_itemWidth / 2, -_itemBase));
+    }
+    canvas.restore();
+  }
+
+  // Los dos trozos se separan girando mientras caen
+  void _renderBroken(Canvas canvas, ui.Image img) {
+    final double t = _breakTime;
+    final double fall = 600 * t * t;
+    for (final side in const [-1.0, 1.0]) {
+      final double cx = size.x / 2 + side * size.x / 4;
+      canvas.save();
+      canvas.translate(cx + side * 18 * t, size.y / 2 + fall);
+      canvas.rotate(side * 2.2 * t);
+      canvas.translate(-cx, -size.y / 2);
+      canvas.clipRect(side < 0 ? _leftHalf : _rightHalf);
+      SpriteCache.draw(canvas, img, const Offset(-_padX, -_padTop));
       canvas.restore();
+    }
+  }
+
+  // --- Pintado de las texturas (una vez por tipo) ---
+  static Paint _fill(Color c) => Paint()..color = c;
+  static Paint _stroke(Color c, double w) => Paint()
+    ..color = c
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = w
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+
+  static (Color, Color, Color) tones(PlatformType type) => switch (type) {
+        PlatformType.normal => GamePalette.platformNormal,
+        PlatformType.moving => GamePalette.platformMoving,
+        PlatformType.fragile => GamePalette.platformFragile,
+        PlatformType.superSpring => GamePalette.platformSuper,
+      };
+
+  /// Píldora de 55 x 10 con el canto en sombra abajo, brillo arriba a la
+  /// izquierda, contorno y la marca de su tipo
+  static void _paintPlatform(Canvas c, PlatformType type) {
+    final (shade, base, light) = tones(type);
+    const body = RRect.fromLTRBXY(0, 0, 55, 10, 5, 5);
+    c.drawRRect(body, _fill(shade));
+    c.save();
+    c.clipRRect(body);
+    c.drawRRect(body.shift(const Offset(0, -3)), _fill(base));
+    c.drawRRect(const RRect.fromLTRBXY(5, 1.6, 33, 3.8, 1.1, 1.1), _fill(light));
+    c.restore();
+    c.drawRRect(body, _stroke(GamePalette.platformOutline, 1.8));
+
+    final mark = _stroke(Colors.white, 1.5);
+    switch (type) {
+      case PlatformType.normal:
+        break;
+      case PlatformType.moving:
+        // Flechas a los lados: se mueve
+        for (final (x, dir) in const [(7.0, -1.0), (48.0, 1.0)]) {
+          c.drawPath(
+            Path()
+              ..moveTo(x - 1.5 * dir, 3.2)
+              ..lineTo(x + 1.5 * dir, 5.2)
+              ..lineTo(x - 1.5 * dir, 7.2),
+            mark,
+          );
+        }
+      case PlatformType.fragile:
+        // Grieta por el centro (ahí se parte) y otra pequeña
+        final crack = _stroke(GamePalette.platformCrack, 1.2);
+        c.drawPath(
+          Path()
+            ..moveTo(27.5, 0.5)
+            ..lineTo(26, 3.5)
+            ..lineTo(29, 6)
+            ..lineTo(27.5, 9.5),
+          crack,
+        );
+        c.drawPath(
+          Path()
+            ..moveTo(43, 9.5)
+            ..lineTo(44.5, 7)
+            ..lineTo(42.5, 5),
+          crack,
+        );
+      case PlatformType.superSpring:
+        // Flechas hacia arriba: supersalto
+        for (final x in const [19.0, 27.5, 36.0]) {
+          c.drawPath(
+            Path()
+              ..moveTo(x - 2.6, 7)
+              ..lineTo(x, 4.2)
+              ..lineTo(x + 2.6, 7),
+            mark,
+          );
+        }
+    }
+  }
+
+  /// Objeto de pie sobre el origen (la plataforma), hacia arriba
+  static void _paintItem(Canvas c, ItemType item) {
+    final outline = _stroke(GamePalette.platformOutline, 1.5);
+    switch (item) {
+      case ItemType.spring:
+        // Muelle metálico con la almohadilla roja arriba
+        final coil = Path()
+          ..moveTo(-5, -1)
+          ..lineTo(5, -3.5)
+          ..lineTo(-5, -6)
+          ..lineTo(5, -8.5)
+          ..lineTo(-5, -11)
+          ..lineTo(5, -13.5);
+        c.drawPath(coil, _stroke(GamePalette.platformOutline, 4));
+        c.drawPath(coil, _stroke(GamePalette.springMetal, 2));
+        const pad = RRect.fromLTRBXY(-8, -17.5, 8, -13.5, 2, 2);
+        c.drawRRect(pad, _fill(GamePalette.balloon));
+        c.drawRRect(const RRect.fromLTRBXY(-6, -16.8, 1, -15.6, 0.6, 0.6), _fill(GamePalette.highlight));
+        c.drawRRect(pad, outline);
+      case ItemType.jetpack:
+        // Dos depósitos con la punta roja y una correa
+        for (final x in const [-3.5, 3.5]) {
+          final tank = RRect.fromLTRBXY(x - 3, -14, x + 3, -2, 2, 2);
+          c.drawRRect(tank, _fill(GamePalette.springMetalShade));
+          c.drawRRect(RRect.fromLTRBXY(x - 3, -14, x + 1, -2, 2, 2), _fill(GamePalette.springMetal));
+          c.drawRRect(tank, outline);
+          final nose = Path()
+            ..moveTo(x - 3, -14)
+            ..lineTo(x, -18.5)
+            ..lineTo(x + 3, -14)
+            ..close();
+          c.drawPath(nose, _fill(GamePalette.balloon));
+          c.drawPath(nose, outline);
+        }
+        c.drawRect(const Rect.fromLTRB(-1, -10, 1, -6), _fill(GamePalette.platformOutline));
+      case ItemType.balloon:
+        // Globo plano, como el del jugador, atado a la plataforma
+        c.drawLine(const Offset(0, 0), const Offset(0, -11), _stroke(Colors.white, 0.9));
+        const ball = Rect.fromLTRB(-6.5, -27, 6.5, -11);
+        c.drawOval(ball, _fill(GamePalette.balloonShade));
+        c.drawOval(const Rect.fromLTRB(-6.5, -27, 4.5, -13), _fill(GamePalette.balloon));
+        c.drawOval(const Rect.fromLTRB(-4, -24.5, -1, -20), _fill(GamePalette.highlight));
+        c.drawOval(ball, _stroke(GamePalette.balloonOutline, 1.4));
+        final knot = Path()
+          ..moveTo(0, -11.5)
+          ..lineTo(-1.6, -9.5)
+          ..lineTo(1.6, -9.5)
+          ..close();
+        c.drawPath(knot, _fill(GamePalette.balloonShade));
+      case ItemType.none:
+        break;
     }
   }
 }
