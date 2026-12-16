@@ -135,28 +135,44 @@ class ParallaxBackground extends PositionComponent with HasGameReference<FlappyP
   // leer el reloj del sistema por frame)
   double _twinkleTime = 0;
 
-  // Gradiente + rejilla solo cambian con el nivel: se graban en un Picture y
-  // se regeneran al subir de nivel, no en cada frame.
+  // Gradiente, rejilla y las dos capas de ciudad solo cambian con el nivel (o
+  // el tamaño): se graban en Pictures y se regeneran entonces, no en cada frame.
   ui.Picture? _staticLayer;
+  ui.Picture? _farCity;
+  ui.Picture? _nearCity;
   int _builtLevel = -1;
+  double _builtWidth = 0;
+  double _builtHeight = 0;
+
+  // Desplazamiento de la ciudad lejana y de la cercana (parallax)
+  double _farX = 0;
+  double _nearX = 0;
 
   @override
   void update(double dt) {
     super.update(dt);
     bgX = (bgX - 25.0 * dt) % game.size.x;
+    _farX = (_farX - 8.0 * dt) % game.size.x;
+    _nearX = (_nearX - 18.0 * dt) % game.size.x;
     _twinkleTime += dt;
   }
 
   @override
   void onRemove() {
     _staticLayer?.dispose();
-    _staticLayer = null;
+    _farCity?.dispose();
+    _nearCity?.dispose();
+    _staticLayer = _farCity = _nearCity = null;
     super.onRemove();
   }
 
   void _rebuildStaticLayer() {
     _staticLayer?.dispose();
+    _farCity?.dispose();
+    _nearCity?.dispose();
     _builtLevel = game.level;
+    _builtWidth = game.size.x;
+    _builtHeight = game.size.y;
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -192,11 +208,64 @@ class ParallaxBackground extends PositionComponent with HasGameReference<FlappyP
     }
 
     _staticLayer = recorder.endRecording();
+
+    // 3. Ciudad en dos capas teñidas con el cielo del nivel: la lejana, más
+    //    clara y con pocas luces; la cercana, oscura y con ventanas
+    _farCity = buildCity(game.size.x, game.size.y,
+        seed: 7,
+        minH: 0.18,
+        maxH: 0.34,
+        color: Color.lerp(Color.lerp(skyTop, skyBottom, 0.6)!, Colors.black, 0.3)!,
+        windowColor: GamePalette.cityWindow.withAlpha(70));
+    _nearCity = buildCity(game.size.x, game.size.y,
+        seed: 11, minH: 0.1, maxH: 0.24, color: Color.lerp(skyTop, Colors.black, 0.45)!, windowColor: GamePalette.cityWindow);
+  }
+
+  /// Una capa de ciudad de [width] × [height]: edificios de alto al azar
+  /// (entre [minH] y [maxH] de la pantalla, alguno con antena) que cubren
+  /// todo el ancho, con el último ajustado para que el mosaico empalme sin
+  /// costura, y ventanas encendidas al azar si hay [windowColor]. Con la
+  /// misma [seed] sale siempre la misma ciudad.
+  static ui.Picture buildCity(double width, double height,
+      {required int seed, required double minH, required double maxH, required Color color, Color? windowColor}) {
+    final r = Random(seed);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final body = Paint()..color = color;
+    final lit = windowColor == null ? null : (Paint()..color = windowColor);
+    double x = 0;
+    while (x < width) {
+      double bw = (22 + r.nextDouble() * 26).roundToDouble();
+      if (width - x - bw < 22) bw = width - x; // el último llega justo al borde
+      final top = (height * (1 - minH - r.nextDouble() * (maxH - minH))).roundToDouble();
+      // +0,5: se solapa con el siguiente para que no asome el cielo entre los dos
+      canvas.drawRect(Rect.fromLTRB(x, top, x + bw + 0.5, height), body);
+      if (r.nextDouble() < 0.3) canvas.drawRect(Rect.fromLTWH(x + (bw * 0.45).roundToDouble(), top - 8, 2, 8), body);
+      if (lit != null) {
+        for (double wy = top + 6; wy < height - 8; wy += 9) {
+          for (double wx = x + 4; wx < x + bw - 6; wx += 7) {
+            if (r.nextDouble() < 0.3) canvas.drawRect(Rect.fromLTWH(wx, wy, 3, 4), lit);
+          }
+        }
+      }
+      x += bw;
+    }
+    return recorder.endRecording();
+  }
+
+  // Una capa repetida dos veces, desplazada [x] (entre 0 y el ancho)
+  void _drawTiled(Canvas canvas, ui.Picture layer, double x) {
+    canvas.save();
+    canvas.translate(x - game.size.x, 0);
+    canvas.drawPicture(layer);
+    canvas.translate(game.size.x, 0);
+    canvas.drawPicture(layer);
+    canvas.restore();
   }
 
   @override
   void render(Canvas canvas) {
-    if (_staticLayer == null || _builtLevel != game.level) {
+    if (_staticLayer == null || _builtLevel != game.level || _builtWidth != game.size.x || _builtHeight != game.size.y) {
       _rebuildStaticLayer();
     }
     canvas.drawPicture(_staticLayer!);
@@ -219,6 +288,10 @@ class ParallaxBackground extends PositionComponent with HasGameReference<FlappyP
       canvas.drawCircle(Offset(cloudX + 14, cloudY - 4), 20, _cloudPaint);
       canvas.drawCircle(Offset(cloudX - 14, cloudY - 4), 20, _cloudPaint);
     }
+
+    // Ciudad, delante de estrellas y nubes
+    _drawTiled(canvas, _farCity!, _farX);
+    _drawTiled(canvas, _nearCity!, _nearX);
   }
 
   // REN-4: antes se creaban un Random(123) y 20 Paint por frame. Las

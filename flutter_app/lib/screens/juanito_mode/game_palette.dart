@@ -19,6 +19,9 @@ abstract final class GamePalette {
   static const Color pipeShine = Color(0xFFD3F9D8);
   static const Color pipeShade = Color(0xFF1F8A35);
 
+  // Ventanas encendidas de la ciudad del fondo de Flappy Poop
+  static const Color cityWindow = Color(0xCCFDE68A);
+
   /// Franjas de la skin 🌈, de arriba abajo
   static const List<Color> rainbow = [
     Color(0xFFEF4444),
