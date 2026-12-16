@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kkpenco/screens/juanito_mode/flame_games/flame_flappy_poop.dart';
+import 'package:kkpenco/screens/juanito_mode/flame_games/flame_poop_invaders.dart';
 import 'package:kkpenco/screens/juanito_mode/flame_games/flame_toilet_jump.dart';
 import 'package:kkpenco/screens/juanito_mode/flame_games/sprite_rasterizer.dart';
 
@@ -49,11 +50,17 @@ void main() {
       await flappy.onLoad();
       final salto = JumpingPoop(skin: skin);
       await salto.onLoad();
+      final nave = PlayerShip(skin: skin);
+      await nave.onLoad();
       for (final (juego, img) in [
         ('Flappy', flappy.cachedPoopImage!),
         ('Flappy con los ojos cerrados', flappy.cachedBlinkImage!),
         ('ala de Flappy', flappy.cachedWingImage!),
         ('Toilet Jump', salto.cachedPoopImage!),
+        ('Toilet Jump con los ojos cerrados', salto.cachedBlinkImage!),
+        ('piloto de la nave', nave.cachedPilotImage!),
+        ('piloto de la nave con los ojos cerrados', nave.cachedPilotBlinkImage!),
+        ('nave', nave.cachedShipImage!),
       ]) {
         final datos = await pixeles(img);
         var maxBorde = 0;

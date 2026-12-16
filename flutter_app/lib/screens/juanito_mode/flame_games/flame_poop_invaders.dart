@@ -6,7 +6,7 @@ import 'package:flame/game.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../shared_game_components.dart' show PoopSkinDrawer, GameAudio, FloatingTextComponent;
+import '../shared_game_components.dart' show PoopBlink, PoopSkinDrawer, GameAudio, FloatingTextComponent;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -398,11 +398,22 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
   double burstShotTime = 0;
   bool hasShield = false;
 
-  // Tiempo acumulado con dt para animar las llamas (no avanza en pausa y
-  // evita leer el reloj del sistema en cada frame)
+  // Tiempo acumulado con dt para animar los propulsores y los efectos de la
+  // skin (no avanza en pausa y evita leer el reloj del sistema en cada frame)
   double _flameTime = 0;
+  final PoopBlink _blink = PoopBlink();
 
+  bool get isBlinking => _blink.isClosed;
+
+  // El váter (igual para todas las skins) y el piloto, en texturas aparte para
+  // pintar entre medias los efectos de la skin en vivo
   ui.Image? cachedShipImage;
+  ui.Image? cachedPilotImage;
+  ui.Image? cachedPilotBlinkImage;
+
+  // Centro del piloto respecto al de la nave, y su tamaño
+  static const Offset _pilotOffset = Offset(0, -11);
+  static const double _pilotSize = 32;
 
   PlayerShip({required this.skin, bool startTriple = false, bool startBurst = false}) {
     size = Vector2(60, 60);
@@ -415,19 +426,32 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
 
   @override
   Future<void> onLoad() async {
-    // Textura compartida por skin entre partidas; se libera al salir del modo
-    cachedShipImage = await SpriteCache.getOrCreate('invaders_ship|$skin', 100, 100, (canvas) {
-      const center = Offset(50, 50);
-      _drawToiletVectorStatic(canvas, center, 60);
-      PoopSkinDrawer.drawPoop(canvas, Offset(center.dx, center.dy - 11), 32, skin: skin);
+    // Texturas compartidas entre partidas; se liberan al salir del modo. Antes
+    // el piloto iba en la textura del váter con sus efectos (llamas de 🔥…),
+    // que quedaban congelados
+    cachedShipImage = await SpriteCache.getOrCreate('invaders_ship', 100, 100, (canvas) {
+      _drawToiletVectorStatic(canvas, const Offset(50, 50), 60);
     });
+    cachedPilotImage = await SpriteCache.getOrCreate('invaders_pilot|$skin', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), _pilotSize, skin: skin, withEffects: false);
+    });
+    cachedPilotBlinkImage = await SpriteCache.getOrCreate('invaders_pilot|$skin|blink', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), _pilotSize, skin: skin, withEffects: false, eyesClosed: true);
+    });
+  }
+
+  /// Avanza el reloj de los propulsores, los efectos y el parpadeo (no
+  /// depende del juego)
+  void tickAnimation(double dt) {
+    _flameTime += dt;
+    _blink.tick(dt);
   }
 
   @override
   void update(double dt) {
     super.update(dt);
 
-    _flameTime += dt;
+    tickAnimation(dt);
     tiltAngle *= 0.88; // Decaimiento suave de la inercia
 
     if (tripleShotTime > 0) tripleShotTime -= dt;
@@ -508,6 +532,16 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     if (cachedShipImage != null) {
       SpriteCache.draw(canvas, cachedShipImage!, Offset(center.dx - 50, center.dy - 50));
     }
+
+    // Piloto: efectos de detrás, cuerpo (con los ojos cerrados al parpadear) y
+    // efectos de delante
+    final pilot = center + _pilotOffset;
+    PoopSkinDrawer.drawBackEffects(canvas, pilot, _pilotSize, skin: skin, time: _flameTime);
+    final body = isBlinking ? (cachedPilotBlinkImage ?? cachedPilotImage) : cachedPilotImage;
+    if (body != null) {
+      SpriteCache.draw(canvas, body, pilot - const Offset(32, 32));
+    }
+    PoopSkinDrawer.drawFrontEffects(canvas, pilot, _pilotSize, skin: skin, time: _flameTime);
 
     canvas.restore();
   }

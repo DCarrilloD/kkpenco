@@ -52,6 +52,24 @@ void main() {
     expect((GameStar(x: 0, y: 0, speed: 1, size: 0.5).paint.color.a * 255).round(), 40);
   });
 
+  test('la nave pinta su piloto con los efectos y el parpadeo de cada skin', () async {
+    for (final skin in ['💩', '👑', '😎', '🔥', '🌈', '🦄', '👽', '🤖']) {
+      final nave = PlayerShip(skin: skin);
+      await nave.onLoad();
+      for (var frame = 0; frame < 6; frame++) {
+        nave.tickAnimation(0.05);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        nave.render(canvas);
+        expect(canvas.getSaveCount(), 1, reason: skin); // save/restore equilibrados
+        recorder.endRecording().dispose();
+      }
+      nave.tickAnimation(1.75); // llega el primer parpadeo, a los 2 s
+      expect(nave.isBlinking, isTrue, reason: skin);
+      nave.render(lienzo());
+    }
+  });
+
   test('tubería de Flappy Poop con estrella', () {
     PipePair(gapY: 100, gapHeight: 125, hasStar: true).render(lienzo());
   });
