@@ -70,6 +70,23 @@ void main() {
     }
   });
 
+  test('las llamas del piloto 🔥 se mueven con el tiempo del juego', () async {
+    final nave = PlayerShip(skin: '🔥');
+    await nave.onLoad();
+    Future<List<int>> pixeles() async {
+      final recorder = ui.PictureRecorder();
+      nave.render(ui.Canvas(recorder));
+      final img = await recorder.endRecording().toImage(60, 60);
+      return (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List().toList();
+    }
+
+    nave.tickAnimation(0.3);
+    final antes = await pixeles();
+    expect(await pixeles(), antes, reason: 'sin avanzar el tiempo no cambian');
+    nave.tickAnimation(0.2);
+    expect(await pixeles(), isNot(antes));
+  });
+
   test('tubería de Flappy Poop con estrella', () {
     PipePair(gapY: 100, gapHeight: 125, hasStar: true).render(lienzo());
   });
