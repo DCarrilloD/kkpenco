@@ -7,6 +7,7 @@ import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import '../shared_game_components.dart' show PoopSkinDrawer, GameAudio, FloatingTextComponent;
 import '../../../models/achievement.dart';
+import '../game_palette.dart';
 import 'sprite_rasterizer.dart';
 
 class FlappyPoopFlameGame extends FlameGame with TapCallbacks, HasCollisionDetection {
@@ -240,6 +241,26 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
   double jumpForce = -300.0;
 
   ui.Image? cachedPoopImage;
+  // La misma caca con los ojos cerrados, para el parpadeo
+  ui.Image? cachedBlinkImage;
+  // Ala derecha con el hombro en [_wingAnchor]; la izquierda es su reflejo
+  ui.Image? cachedWingImage;
+
+  // --- Animación: reloj propio acumulado con dt, así se para con la pausa ---
+  double _time = 0;
+  // Segundos desde el último aleteo (grande al empezar: sin estirón inicial)
+  double _sinceJump = 10;
+  double _blinkIn = 2.0; // hasta el próximo parpadeo
+  double _blinkLeft = 0; // lo que queda con los ojos cerrados
+  double _flashLeft = 0; // lo que queda del destello blanco
+  static final Random _rng = Random();
+
+  static const double blinkDuration = 0.12;
+  static const double flashDuration = 0.15;
+  static const double flapDuration = 0.22;
+
+  bool get isBlinking => _blinkLeft > 0;
+  bool get isFlashing => _flashLeft > 0;
 
   PoopPlayer({required this.skin, required this.hasShield}) {
     size = Vector2(30, 30);
@@ -249,12 +270,18 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
 
   @override
   Future<void> onLoad() async {
-    // Textura compartida por skin entre partidas; se libera al salir del modo
-    // Lienzo de 64: con corona, cuerno o llamas la caca ocupa hasta ±28 desde
-    // el centro (las chispas de 🔥, según el instante), y en uno de 32 salía
-    // recortada
+    // Texturas compartidas por skin entre partidas; se liberan al salir del
+    // modo. Sin las partes animadas, que se pintan en vivo: en el lienzo de 64
+    // caben la corona y el cuerno (hasta ±24 desde el centro)
     cachedPoopImage = await SpriteCache.getOrCreate('flappy_player|$skin', 64, 64, (canvas) {
-      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 32.0, skin: skin);
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 32.0, skin: skin, withEffects: false);
+    });
+    cachedBlinkImage = await SpriteCache.getOrCreate('flappy_player|$skin|blink', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 32.0, skin: skin, withEffects: false, eyesClosed: true);
+    });
+    cachedWingImage = await SpriteCache.getOrCreate('flappy_wing', 32, 28, (canvas) {
+      canvas.translate(_wingAnchor.dx, _wingAnchor.dy);
+      _drawWing(canvas);
     });
   }
 
@@ -267,11 +294,13 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
 
   void jump() {
     velocityY = jumpForce;
+    _sinceJump = 0;
   }
 
   @override
   void update(double dt) {
     super.update(dt);
+    tickAnimation(dt);
     
     velocityY += gravity * dt;
     position.y += velocityY * dt;
@@ -289,27 +318,126 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
     }
   }
 
+  /// Avanza las animaciones (aleteo, estirón, parpadeo y destello). No usa
+  /// el juego, así se puede probar sola.
+  void tickAnimation(double dt) {
+    _time += dt;
+    _sinceJump += dt;
+    if (_flashLeft > 0) _flashLeft -= dt;
+    if (_blinkLeft > 0) {
+      _blinkLeft -= dt;
+    } else {
+      _blinkIn -= dt;
+      if (_blinkIn <= 0) {
+        _blinkLeft = blinkDuration;
+        _blinkIn = 2.5 + _rng.nextDouble() * 2.0;
+      }
+    }
+  }
+
+  /// Escala (x, y) tras aletear: se estira hacia arriba, vuelve con un leve
+  /// rebote (se aplasta un poco) y se queda en (1, 1)
+  static (double, double) squashStretch(double sinceJump) {
+    final double s = 0.2 * exp(-8 * sinceJump) * cos(18 * sinceJump);
+    return (1 - 0.7 * s, 1 + s);
+  }
+
+  /// Giro del ala en radianes (positivo: la punta baja). Un aletazo de
+  /// [flapDuration] al tocar y, el resto del tiempo, planeo con un leve
+  /// temblor
+  static double wingAngle(double sinceJump, double time) {
+    const double rest = -0.35;
+    if (sinceJump < flapDuration) return rest + 0.95 * sin(pi * sinceJump / flapDuration);
+    return rest + 0.06 * sin(time * 9);
+  }
+
+  void startHitFlash() => _flashLeft = flashDuration;
+
+  // Hombro del ala dentro de su textura y respecto al centro de la caca, y
+  // escala del ala (a tamaño completo cada una medía casi lo que el cuerpo)
+  static const Offset _wingAnchor = Offset(4, 20);
+  static const Offset _wingShoulder = Offset(9, -1);
+  static const double _wingScale = 0.8;
+
+  // Ala blanca de tres plumas con contorno; el hombro está en el origen y la
+  // punta arriba a la derecha
+  static void _drawWing(Canvas canvas) {
+    final wing = Path()
+      ..moveTo(0, 2)
+      ..cubicTo(2, -8, 12, -16, 24, -14)
+      ..quadraticBezierTo(26, -8, 19, -6)
+      ..quadraticBezierTo(20, -1, 13, 0)
+      ..quadraticBezierTo(12, 5, 6, 5)
+      ..quadraticBezierTo(2, 6, 0, 2)
+      ..close();
+    canvas.drawPath(wing, Paint()..color = Colors.white);
+    final feather = Paint()
+      ..color = const Color(0xFFC7D2E8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(Path()..moveTo(5, 0)..quadraticBezierTo(11, -5, 18, -7), feather);
+    canvas.drawPath(Path()..moveTo(4, 3)..quadraticBezierTo(8, 0, 12, -1), feather);
+    canvas.drawPath(
+        wing,
+        Paint()
+          ..color = GamePalette.wingOutline
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeJoin = StrokeJoin.round);
+  }
+
   // Paints fijos compartidos (REN-4: antes se creaban en cada frame)
   static final Paint _shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(70)..style = PaintingStyle.fill;
   static final Paint _shieldBorderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2;
+  // Destello al romper el escudo: la caca casi blanca
+  static final Paint _flashPaint = Paint()
+    ..filterQuality = FilterQuality.low
+    ..colorFilter = const ColorFilter.mode(Color(0xDDFFFFFF), BlendMode.srcATop);
 
   @override
   void render(Canvas canvas) {
+    final center = Offset(size.x / 2, size.y / 2);
     // Escudo
     if (hasShield) {
-      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, _shieldPaint);
-      canvas.drawCircle(Offset(size.x / 2, size.y / 2), 22, _shieldBorderPaint);
+      canvas.drawCircle(center, 22, _shieldPaint);
+      canvas.drawCircle(center, 22, _shieldBorderPaint);
     }
 
-    if (cachedPoopImage != null) {
-      SpriteCache.draw(canvas, cachedPoopImage!, Offset(size.x / 2 - 32, size.y / 2 - 32));
-    } else {
-      PoopSkinDrawer.drawPoop(canvas, Offset(size.x / 2, size.y / 2), 32.0, skin: skin);
+    final (sx, sy) = squashStretch(_sinceJump);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(sx, sy);
+
+    // Alas detrás del cuerpo
+    final wing = cachedWingImage;
+    if (wing != null) {
+      final double wingTurn = wingAngle(_sinceJump, _time);
+      for (final side in const [1.0, -1.0]) {
+        canvas.save();
+        canvas.scale(side, 1);
+        canvas.translate(_wingShoulder.dx, _wingShoulder.dy);
+        canvas.rotate(wingTurn);
+        canvas.scale(_wingScale);
+        SpriteCache.draw(canvas, wing, -_wingAnchor);
+        canvas.restore();
+      }
     }
+
+    PoopSkinDrawer.drawBackEffects(canvas, Offset.zero, 32.0, skin: skin, time: _time);
+    final body = isBlinking ? (cachedBlinkImage ?? cachedPoopImage) : cachedPoopImage;
+    if (body != null) {
+      SpriteCache.draw(canvas, body, const Offset(-32, -32), isFlashing ? _flashPaint : null);
+    } else {
+      PoopSkinDrawer.drawPoop(canvas, Offset.zero, 32.0, skin: skin, withEffects: false);
+    }
+    PoopSkinDrawer.drawFrontEffects(canvas, Offset.zero, 32.0, skin: skin, time: _time);
+    canvas.restore();
   }
 
   void breakShield() {
     hasShield = false;
+    startHitFlash();
     game.addFloatingText("¡ESCUDO ROTO!", position.clone()..sub(Vector2(0, 20)), Colors.blue);
     GameAudio.play('hit.wav', volume: 0.8);
     velocityY = 0; // Estabiliza un poco el golpe

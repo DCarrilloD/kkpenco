@@ -10,6 +10,7 @@ abstract final class GamePalette {
   static const Color eye = Color(0xFF1B0F0A);
   static const Color highlight = Color(0xE6FFFFFF);
   static const Color cheek = Color(0xB3FF7A93);
+  static const Color wingOutline = Color(0xFF3F4A66);
 
   /// Franjas de la skin 🌈, de arriba abajo
   static const List<Color> rainbow = [

@@ -49,14 +49,22 @@ void main() {
       await flappy.onLoad();
       final salto = JumpingPoop(skin: skin);
       await salto.onLoad();
-      for (final (juego, img) in [('Flappy', flappy.cachedPoopImage!), ('Toilet Jump', salto.cachedPoopImage!)]) {
+      for (final (juego, img) in [
+        ('Flappy', flappy.cachedPoopImage!),
+        ('Flappy con los ojos cerrados', flappy.cachedBlinkImage!),
+        ('ala de Flappy', flappy.cachedWingImage!),
+        ('Toilet Jump', salto.cachedPoopImage!),
+      ]) {
         final datos = await pixeles(img);
         var maxBorde = 0;
-        for (var i = 0; i < img.width; i++) {
-          for (final (x, y) in [(i, 0), (i, img.height - 1), (0, i), (img.width - 1, i)]) {
-            final a = alfa(datos, img, x, y);
-            if (a > maxBorde) maxBorde = a;
-          }
+        // Las cuatro filas y columnas del borde (la textura del ala no es cuadrada)
+        final borde = [
+          for (var x = 0; x < img.width; x++) ...[(x, 0), (x, img.height - 1)],
+          for (var y = 0; y < img.height; y++) ...[(0, y), (img.width - 1, y)],
+        ];
+        for (final (x, y) in borde) {
+          final a = alfa(datos, img, x, y);
+          if (a > maxBorde) maxBorde = a;
         }
         // Un píxel visible en el borde significa que el dibujo sale recortado
         expect(maxBorde, lessThanOrEqualTo(8), reason: '$juego, skin $skin');
