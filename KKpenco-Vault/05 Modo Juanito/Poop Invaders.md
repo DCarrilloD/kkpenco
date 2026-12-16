@@ -4,7 +4,7 @@ aliases: [PoopInvadersFlameGame]
 ---
 # Poop Invaders
 
-`flame_games/flame_poop_invaders.dart` (~1140 líneas, el juego más grande) · wrapper `poop_invaders_game.dart`
+`flame_games/flame_poop_invaders.dart` (~1440 líneas, el juego más grande) · wrapper `poop_invaders_game.dart`
 
 **Idea:** un matamarcianos. Mueves una **nave** arrastrando (`PanDetector`), dispara sola y tienes que acabar con **oleadas** de bacterias y aliens, y con **jefes finales**.
 
@@ -31,5 +31,10 @@ aliases: [PoopInvadersFlameGame]
 
 ## Componentes
 `DeepSpaceBackground` · `PlayerShip` · `LaserComponent` · `InvaderEnemy` · `PowerupItem` · `GameParticleComponent`.
+
+**`PlayerShip`:**
+- El váter es una textura común a todas las skins (`invaders_ship`) y el piloto, otra por skin (`invaders_pilot|skin`, más la de ojos cerrados).
+- Entre medias se pintan en cada frame los efectos de la skin (llamas de 🔥, destellos de 🦄, escáner de 🤖); antes iban congelados en la textura.
+- El piloto parpadea con `PoopBlink`.
 
 Ver [[Arquitectura de los minijuegos]].

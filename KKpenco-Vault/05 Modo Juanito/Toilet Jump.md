@@ -4,7 +4,7 @@ aliases: [ToiletJumpFlameGame]
 ---
 # Toilet Jump
 
-`flame_games/flame_toilet_jump.dart` (665 líneas) · wrapper `toilet_jump_game.dart`
+`flame_games/flame_toilet_jump.dart` (~710 líneas) · wrapper `toilet_jump_game.dart`
 
 **Idea:** un juego de plataformas vertical, al estilo *Doodle Jump*. La caca **salta sola** y tú la mueves de lado (`HorizontalDragDetector` y toques).
 
@@ -24,5 +24,12 @@ aliases: [ToiletJumpFlameGame]
 
 ## Componentes
 `ParallaxSky` (shader regenerado cada 40 px) · `JumpingPoop` · `JumpPlatform` · `BacteriaEnemy`.
+
+**`JumpingPoop`** (el jugador):
+- Desde el PR del 2026-12-16 se pinta centrado en su hitbox; antes se veía 15 px arriba y a la izquierda y parecía flotar sobre las plataformas.
+- Se estira y se aplasta desde la base, contra la plataforma.
+- Las llamas de 🔥, los destellos de 🦄 y el escáner de 🤖 se animan en cada frame, y parpadea con `PoopBlink`.
+- El globo sale en tonos planos.
+- Tests en `test/toilet_jump_player_test.dart`.
 
 Ver [[Arquitectura de los minijuegos]].
