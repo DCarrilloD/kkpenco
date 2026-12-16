@@ -956,17 +956,17 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
           children: [
             // Portada del juego; si no carga, el icono de antes
             ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               child: Image.asset(
                 coverAsset,
-                width: 64,
-                height: 64,
+                width: 56,
+                height: 56,
                 fit: BoxFit.cover,
                 excludeFromSemantics: true,
                 errorBuilder: (context, error, stackTrace) => CircleAvatar(
-                  radius: 32,
+                  radius: 28,
                   backgroundColor: color.withAlpha(30),
-                  child: Icon(icon, color: color, size: 28),
+                  child: Icon(icon, color: color, size: 24),
                 ),
               ),
             ),
