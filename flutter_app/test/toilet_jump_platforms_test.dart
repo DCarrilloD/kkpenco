@@ -88,6 +88,12 @@ void main() {
     expect(jugador.availableDoubleJumps, 1);
     expect(p.parent, padre, reason: 'no desaparece de golpe');
 
+    // Rota, ni rebota ni repone el doble salto si vuelve a caer encima
+    jugador.availableDoubleJumps = 0;
+    p.onCollisionStart({}, jugador);
+    expect(jugador.velocityY, 200);
+    expect(jugador.availableDoubleJumps, 0);
+
     final antes = await pixeles(p);
     p.update(JumpPlatform.breakDuration / 3);
     expect(await pixeles(p), isNot(antes), reason: 'los trozos caen');
@@ -95,7 +101,7 @@ void main() {
     expect(p.parent, isNull);
   });
 
-  test('el jetpack flota, el globo se mece y el muelle se encoge', () async {
+  test('el jetpack flota y el globo se mece', () async {
     final g = juego();
     for (final item in [ItemType.jetpack, ItemType.balloon]) {
       final p = await plataforma(g, PlatformType.normal, item: item);
@@ -104,10 +110,26 @@ void main() {
       p.update(0.2);
       expect(await pixeles(p), isNot(antes), reason: '$item');
     }
+  });
+
+  test('el muelle pisado se ve encogido, se estira y luego desaparece', () async {
+    final g = juego();
     final muelle = await plataforma(g, PlatformType.normal, item: ItemType.spring);
-    final suelto = await pixeles(muelle);
-    muelle.springScale = 0.4;
-    expect(await pixeles(muelle), isNot(suelto));
+    final sola = await plataforma(g, PlatformType.normal);
+    final jugador = cayendoSobre(muelle);
+    muelle.onCollisionStart({}, jugador);
+    sola.onCollisionStart({}, cayendoSobre(sola));
+    expect(jugador.velocityY, -480);
+    expect(muelle.itemUsed, isTrue);
+    // Las dos se hunden igual: lo que cambia es el muelle, que sigue ahí
+    final encogido = await pixeles(muelle);
+    expect(encogido, isNot(await pixeles(sola)), reason: 'se ve el muelle');
+    muelle.update(0.1);
+    sola.update(0.1);
+    expect(await pixeles(muelle), isNot(await pixeles(sola)), reason: 'estirándose');
+    muelle.update(1);
+    sola.update(1);
+    expect(await pixeles(muelle), await pixeles(sola), reason: 'ya no está');
   });
 
   test('todas las plataformas y objetos se pintan, también rotas', () async {

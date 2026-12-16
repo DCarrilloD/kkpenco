@@ -553,6 +553,9 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
   static const double breakDuration = 0.45;
   double _breakTime = 0;
 
+  /// El muelle usado desaparece al estirarse hasta aquí (~0,7 s)
+  static const double springGoneScale = 0.98;
+
   // Desde el último aterrizaje (para hundirse un poco); empieza quieta
   double _sinceLand = 10;
   double _time = 0;
@@ -706,10 +709,11 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
       return;
     }
     canvas.save();
-    canvas.translate(0, landDip(_sinceLand));
+    if (_sinceLand < 0.6) canvas.translate(0, landDip(_sinceLand)); // luego ya está quieta
     SpriteCache.draw(canvas, img, const Offset(-_padX, -_padTop));
     final itemImg = _itemImage;
-    if (itemImg != null && !itemUsed) {
+    // El muelle usado se ve encogido y estirándose, y desaparece al recuperarse
+    if (itemImg != null && (!itemUsed || (item == ItemType.spring && springScale < springGoneScale))) {
       // El objeto, de pie en el centro de la plataforma
       canvas.translate(size.x / 2, 0);
       switch (item) {
@@ -737,7 +741,8 @@ class JumpPlatform extends PositionComponent with HasGameReference<ToiletJumpFla
       canvas.translate(cx + side * 18 * t, size.y / 2 + fall);
       canvas.rotate(side * 2.2 * t);
       canvas.translate(-cx, -size.y / 2);
-      canvas.clipRect(side < 0 ? _leftHalf : _rightHalf);
+      // Sin suavizado: dos bordes suavizados dejarían ver una raya en el corte
+      canvas.clipRect(side < 0 ? _leftHalf : _rightHalf, doAntiAlias: false);
       SpriteCache.draw(canvas, img, const Offset(-_padX, -_padTop));
       canvas.restore();
     }
@@ -957,7 +962,7 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
     if (isDead) {
-      // Aplastada contra el suelo (el borde de abajo no se mueve)
+      // Aplastada desde su borde de abajo (mientras cae)
       final (sx, sy) = squash(_deadTime);
       canvas.translate(0, size.y / 2);
       canvas.scale(sx, sy);

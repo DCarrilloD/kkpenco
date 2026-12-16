@@ -937,6 +937,4 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
       ..quadraticBezierTo(6, -15, _fuseTip.dx, _fuseTip.dy);
     c.drawPath(fuse, _stroke(GamePalette.fuse, 2.2));
   }
-
-  // Bacteria: cuerpo con pinchos que ondulan, ojos enfadados y boca torcida
 }

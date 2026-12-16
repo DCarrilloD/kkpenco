@@ -125,7 +125,7 @@ class _ToiletJumpGameState extends State<ToiletJumpGame> {
             // Fondo oscuro: el cielo de día, como el de la portada, es claro
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(color: Colors.black.withAlpha(90), borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: Colors.black.withAlpha(150), borderRadius: BorderRadius.circular(12)),
               child: Text(
                 'ALTURA · NIVEL $_level',
                 style: TextStyle(

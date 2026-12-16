@@ -67,6 +67,10 @@ void main() {
     expect(b.position.y, greaterThan(y), reason: 'cae aplastada');
     b.onCollisionStart({}, jugador); // ya no cuenta
     expect(g.score, 100);
+    finales = 0;
+    jugador.velocityY = -200; // ni de lado: aplastada ya no mata
+    b.onCollisionStart({}, jugador);
+    expect(finales, 0);
     b.update(BacteriaEnemy.squashDuration);
     expect(b.parent, isNull);
   });
