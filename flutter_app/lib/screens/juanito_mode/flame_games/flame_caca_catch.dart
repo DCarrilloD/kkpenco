@@ -245,12 +245,44 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
 // --- COMPONENTES ---
 
 class BackgroundComponent extends PositionComponent with HasGameReference<CacaCatchFlameGame> {
-  // El fondo solo cambia con el nivel y el modo fiebre: se graba en un Picture
-  // y se regenera únicamente cuando cambia alguno de los dos, en vez de emitir
-  // el rect y ~40 drawLine con Paints nuevos en cada frame.
+  // El cielo y sus adornos solo cambian con el nivel, el modo fiebre y el
+  // tamaño de la pantalla: se graban en un Picture y se regeneran solo
+  // entonces. Los destellos titilan y se pintan en cada frame.
   ui.Picture? _staticLayer;
   int _builtLevel = -1;
   bool _builtFever = false;
+  double _builtWidth = 0;
+  double _builtHeight = 0;
+
+  // Reloj de los destellos: avanza con el dt del juego (se para con la pausa)
+  double _time = 0;
+
+  // Destellos: posición relativa a la pantalla, radio y fase, fijos
+  static final List<(double, double, double, double)> _sparkles = () {
+    final r = Random(7);
+    return [
+      for (var i = 0; i < 16; i++) (r.nextDouble(), r.nextDouble() * 0.85, 2.5 + r.nextDouble() * 3, r.nextDouble() * 2 * pi),
+    ];
+  }();
+  static final Paint _sparklePaint = Paint();
+
+  /// Colores del cielo, de arriba a la izquierda a abajo a la derecha, según
+  /// el nivel (o dorados en la fiebre)
+  static (Color, Color) skyColors(int level, bool fever) {
+    if (fever) return (const Color(0xFF92400E), const Color(0xFF4C1D95));
+    return switch (level) {
+      1 => (const Color(0xFF3B0764), const Color(0xFF1E3A8A)),
+      2 => (const Color(0xFF1E3A8A), const Color(0xFF115E59)),
+      3 => (const Color(0xFF312E81), const Color(0xFF701A75)),
+      _ => (const Color(0xFF450A0A), const Color(0xFF3B0764)),
+    };
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _time += dt;
+  }
 
   @override
   void onRemove() {
@@ -263,26 +295,38 @@ class BackgroundComponent extends PositionComponent with HasGameReference<CacaCa
     _staticLayer?.dispose();
     _builtLevel = game.level;
     _builtFever = game.isFeverMode;
+    _builtWidth = game.size.x;
+    _builtHeight = game.size.y;
+    final double w = game.size.x;
+    final double h = game.size.y;
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
-    Color bgColor = const Color(0xFF0D0D0D); // Negro
-    if (game.level == 2) bgColor = const Color(0xFF0F172A);
-    if (game.level == 3) bgColor = const Color(0xFF1E1B4B);
-    if (game.level >= 4) bgColor = const Color(0xFF450A0A);
+    // 1. Cielo en diagonal, como en la portada
+    final (top, bottom) = skyColors(game.level, game.isFeverMode);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), [top, bottom]),
+    );
 
-    canvas.drawRect(Rect.fromLTWH(0, 0, game.size.x, game.size.y), Paint()..color = bgColor);
-
-    // Cuadrícula
-    final gridPaint = Paint()
-      ..color = game.isFeverMode ? Colors.amber.withAlpha(20) : Colors.white.withAlpha(12)
-      ..strokeWidth = 0.5;
-    for (double i = 0; i < game.size.x; i += 40) {
-      canvas.drawLine(Offset(i, 0), Offset(i, game.size.y), gridPaint);
+    // 2. Manchas de luz difusas
+    final r = Random(3);
+    final glow = Paint();
+    for (var i = 0; i < 6; i++) {
+      glow.color = Colors.white.withAlpha(7 + r.nextInt(8));
+      canvas.drawCircle(Offset(r.nextDouble() * w, r.nextDouble() * h), 40 + r.nextDouble() * 70, glow);
     }
-    for (double j = 0; j < game.size.y; j += 40) {
-      canvas.drawLine(Offset(0, j), Offset(game.size.x, j), gridPaint);
+
+    // 3. Cuadraditos de colores, más abajo y en los lados
+    final pixel = Paint();
+    for (var i = 0; i < 40; i++) {
+      final color = game.isFeverMode ? GamePalette.gold : GamePalette.rainbow[r.nextInt(GamePalette.rainbow.length)];
+      pixel.color = color.withAlpha(50 + r.nextInt(60));
+      final double x = r.nextBool() ? r.nextDouble() * w * 0.3 : w - r.nextDouble() * w * 0.3;
+      final double y = h * (0.35 + 0.65 * r.nextDouble());
+      final double side = 2 + r.nextInt(4).toDouble();
+      canvas.drawRect(Rect.fromLTWH(x.roundToDouble(), y.roundToDouble(), side, side), pixel);
     }
 
     _staticLayer = recorder.endRecording();
@@ -290,10 +334,22 @@ class BackgroundComponent extends PositionComponent with HasGameReference<CacaCa
 
   @override
   void render(Canvas canvas) {
-    if (_staticLayer == null || _builtLevel != game.level || _builtFever != game.isFeverMode) {
+    if (_staticLayer == null ||
+        _builtLevel != game.level ||
+        _builtFever != game.isFeverMode ||
+        _builtWidth != game.size.x ||
+        _builtHeight != game.size.y) {
       _rebuildStaticLayer();
     }
     canvas.drawPicture(_staticLayer!);
+
+    // Destellos que titilan (dorados en la fiebre)
+    final Color color = game.isFeverMode ? GamePalette.bolt : Colors.white;
+    for (final (x, y, radius, phase) in _sparkles) {
+      final double a = 0.5 + 0.5 * sin(_time * 2.5 + phase);
+      _sparklePaint.color = color.withAlpha((40 + 170 * a).toInt());
+      PoopSkinDrawer.drawSparkle(canvas, Offset(x * game.size.x, y * game.size.y), radius * (0.6 + 0.4 * a), _sparklePaint);
+    }
   }
 }
 
