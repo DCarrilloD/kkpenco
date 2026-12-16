@@ -467,6 +467,14 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     _pendingKcoins += coins;
   }
 
+  // Poop Invaders: vencer al Virus Supremo da el logro invaders_champion
+  // (unlockAchievement no duplica si ya lo tiene)
+  Future<void> _unlockInvadersChampion() async {
+    final user = _authService.currentUser;
+    if (user == null) return;
+    await _dbService.unlockAchievement(user.uid, 'invaders_champion', null);
+  }
+
   Future<void> _flushKcoins() async {
     if (_pendingKcoins <= 0) return;
     final earned = _pendingKcoins;
@@ -751,6 +759,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
               onGameOver: (score) => _selectGame(ActiveGame.selectMenu),
               onAddKcoins: _onGameKcoins,
               onSaveHighScore: (score) => _saveHighScore('poop_invaders', score),
+              onVirusDefeated: _unlockInvadersChampion,
             ),
           );
       case ActiveGame.storeMenu:

@@ -13,6 +13,8 @@ class PoopInvadersGame extends StatefulWidget {
   final void Function(int) onAddKcoins;
   final void Function(int) onSaveHighScore;
   final AchievementCategory? activeBuffCategory;
+  // Al vencer al Virus Supremo (logro invaders_champion)
+  final VoidCallback? onVirusDefeated;
 
   const PoopInvadersGame({
     super.key,
@@ -25,6 +27,7 @@ class PoopInvadersGame extends StatefulWidget {
     required this.onAddKcoins,
     required this.onSaveHighScore,
     this.activeBuffCategory,
+    this.onVirusDefeated,
   });
 
   @override
@@ -65,6 +68,7 @@ class _PoopInvadersGameState extends State<PoopInvadersGame> {
         });
       },
       onAddKcoins: widget.onAddKcoins,
+      onVirusDefeated: widget.onVirusDefeated,
       onScoreChanged: (newScore) {
         Future.microtask(() {
           if (!mounted) return;

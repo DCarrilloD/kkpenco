@@ -24,6 +24,21 @@ void main() {
     }
   });
 
+  test('el Virus Supremo pinta halo, núcleos, destello y barra, con y sin furia', () {
+    final virus = InvaderEnemy(type: 'boss', maxHp: 80, bossType: 'virus', visualType: 'poop');
+    expect(virus.isVirus, isTrue);
+    expect(virus.size.x, 72); // más grande que los jefes normales (54)
+    for (final vida in [80, 20]) { // 20/80 = 25 %: furia
+      virus.hp = vida;
+      for (var frame = 0; frame < 6; frame++) {
+        virus.time += 0.05;
+        virus.bossAttackTimer = frame * 0.3; // el núcleo del próximo ataque se carga
+        virus.hitFlashTimer = frame.isEven ? 0.05 : 0;
+        virus.render(lienzo());
+      }
+    }
+  });
+
   test('nave con escudo y potenciadores, power-ups y estrellas', () {
     final nave = PlayerShip(skin: 'default', startTriple: true, startBurst: true)..hasShield = true;
     nave.render(lienzo());

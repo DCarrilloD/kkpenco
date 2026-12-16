@@ -27,6 +27,8 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
   final void Function(int) onLivesChanged;
   final void Function(int) onWaveChanged;
   final void Function(double) onTimeChanged;
+  // Se llama una vez al vencer al Virus Supremo (logro invaders_champion)
+  final void Function()? onVirusDefeated;
 
   late PlayerShip player;
   late DeepSpaceBackground sky;
@@ -41,6 +43,8 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
   bool isBossActive = false;
   int nextBossIndex = 1;
   final List<int> bossSpawnTimes = [30, 75, 135, 210, 295, 390, 495, 610];
+  // El 4.º jefe (a los 210 s) es el Virus Supremo; después siguen los normales
+  static const int virusBossNumber = 4;
   double ufoTimer = 0.0;
 
   // Gracia al inicio de cada oleada: durante estos segundos los enemigos no
@@ -63,6 +67,7 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
     required this.onLivesChanged,
     required this.onWaveChanged,
     required this.onTimeChanged,
+    this.onVirusDefeated,
   });
 
   @override
@@ -170,8 +175,12 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
   }
 
   void _spawnBoss(int bossNumber) {
+    final isVirus = bossNumber == virusBossNumber;
     addFloatingText('⚠️ ¡ALERTA DE JEFE FINAL! ⚠️', Vector2(size.x / 2, size.y * 0.45), Colors.redAccent, size: 24);
-    
+    if (isVirus) {
+      addFloatingText('☣️ ¡EL VIRUS SUPREMO! ☣️', Vector2(size.x / 2, size.y * 0.52), InvaderEnemy.virusColor, size: 20);
+    }
+
     // Clear normal enemies
     for (var enemy in children.whereType<InvaderEnemy>()) {
       enemy.die(silent: true);
@@ -180,12 +189,14 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
     isBossActive = true;
 
     String bType = 'fire';
-    int maxHp = 26 + bossNumber * 8;
+    int maxHp = isVirus ? 80 : 26 + bossNumber * 8;
     if (activeBuffCategory == AchievementCategory.social) {
       maxHp = (maxHp * 0.85).toInt();
     }
 
-    if (bossNumber == 2) {
+    if (isVirus) {
+      bType = 'virus';
+    } else if (bossNumber == 2) {
       bType = 'electric';
     } else if (bossNumber == 3) {
       bType = 'acid';
@@ -201,7 +212,7 @@ class PoopInvadersFlameGame extends FlameGame with PanDetector, HasCollisionDete
       visualType: 'poop', // Bosses use the big alien poop drawing
     )
       ..position = Vector2(size.x / 2, size.y * 0.18)
-      ..velocity = Vector2(80.0, 0));
+      ..velocity = Vector2(isVirus ? 70.0 : 80.0, 0));
   }
 
   @override
@@ -425,7 +436,8 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     if (fireCooldown > 0) {
       fireCooldown -= dt;
     } else {
-      fireCooldown = burstShotTime > 0 ? 0.15 : 0.36;
+      // 0.30 s (antes 0.36): probado en el taller de minijuegos, se pedía más cadencia
+      fireCooldown = burstShotTime > 0 ? 0.15 : 0.30;
       _fireLaser();
     }
 
@@ -693,13 +705,27 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   ui.Image? cachedDamagedEnemyImage;
   double hitFlashTimer = 0.0;
 
+  // --- Virus Supremo (bossType 'virus') ---
+  static const Color virusColor = Color(0xFFFF4FD8);
+  // Rota los ataques de los tres jefes elementales, en este orden
+  static const List<String> _virusOrder = ['fire', 'electric', 'acid'];
+  static const double _virusAttackEvery = 1.8;
+  int _virusRot = 0;
+  // Altura sobre la que flota arriba y abajo
+  double _baseY = 0;
+  // Pinchos (giran) y cuerpo con cara y corona: se rasterizan una vez
+  ui.Image? _virusSpikesImage;
+  ui.Image? _virusBodyImage;
+
+  bool get isVirus => bossType == 'virus';
+
   InvaderEnemy({
     required this.type,
     required this.maxHp,
     required this.bossType,
     required this.visualType,
   }) : hp = maxHp {
-    double rSize = type == 'boss' ? 54.0 : (type == 'ufo' ? 40.0 : 22.0);
+    double rSize = type == 'boss' ? (bossType == 'virus' ? 72.0 : 54.0) : (type == 'ufo' ? 40.0 : 22.0);
     size = Vector2(rSize, rSize);
     anchor = Anchor.center;
     add(CircleHitbox(radius: rSize / 2));
@@ -708,6 +734,13 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   @override
   Future<void> onLoad() async {
     await super.onLoad();
+    _baseY = position.y;
+
+    if (isVirus) {
+      _virusSpikesImage = await SpriteCache.getOrCreate('invaders_virus|spikes', 100, 100, (canvas) => _drawVirusSpikes(canvas, const Offset(50, 50), size.x / 2));
+      _virusBodyImage = await SpriteCache.getOrCreate('invaders_virus|body', 100, 100, (canvas) => _drawVirusBody(canvas, const Offset(50, 50), size.x / 2));
+      return;
+    }
 
     // Textura compartida por tipo visual entre todos los enemigos y partidas
     // (antes cada enemigo de cada oleada regeneraba la misma rasterización).
@@ -737,6 +770,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       double healthPct = hp / maxHp;
       double speedMultiplier = healthPct < 0.4 ? 1.5 : 1.0;
       position.x += velocity.x * speedMultiplier * dt;
+      if (isVirus) position.y = _baseY + sin(time * 1.5) * 10.0;
     } else if (visualType == 'alien') {
       position.x += velocity.x * dt + sin(time * 5.0) * 1.5;
     } else {
@@ -771,7 +805,13 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     double attackCooldownMod = healthPct < 0.4 ? 1.6 : 1.0;
     bossAttackTimer += dt * attackCooldownMod;
 
-    if (bossType == 'fire' && bossAttackTimer >= 2.5) {
+    if (isVirus) {
+      if (bossAttackTimer >= _virusAttackEvery) {
+        bossAttackTimer = 0;
+        _virusAttack(_virusOrder[_virusRot % 3]);
+        _virusRot++;
+      }
+    } else if (bossType == 'fire' && bossAttackTimer >= 2.5) {
       bossAttackTimer = 0;
       game.spawnLaser(pos: Vector2(game.player.position.x, position.y + 30), vy: 120.0, fromPlayer: false, type: 'meteor');
       game.addFloatingText('🔥 ¡METEORITO! 🔥', position.clone()..y += 30, Colors.orangeAccent);
@@ -786,13 +826,29 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
 
     // El Jefe lanza un láser básico aleatoriamente (~1 vez por segundo, o 2 si está furioso)
     double baseAttackChance = healthPct < 0.4 ? 2.0 : 1.0;
+    final double shotOffset = isVirus ? 40.0 : 30.0; // el virus es más grande
     if (_rng.nextDouble() < baseAttackChance * dt) {
-      game.spawnLaser(pos: position.clone()..y += 30, vy: 220.0, fromPlayer: false);
+      game.spawnLaser(pos: position.clone()..y += shotOffset, vy: 220.0, fromPlayer: false);
       if (healthPct < 0.4) {
         // Disparos en diagonal extra cuando está furioso
-        game.spawnLaser(pos: position.clone()..y += 30, vy: 200.0, vx: -60.0, fromPlayer: false);
-        game.spawnLaser(pos: position.clone()..y += 30, vy: 200.0, vx: 60.0, fromPlayer: false);
+        game.spawnLaser(pos: position.clone()..y += shotOffset, vy: 200.0, vx: -60.0, fromPlayer: false);
+        game.spawnLaser(pos: position.clone()..y += shotOffset, vy: 200.0, vx: 60.0, fromPlayer: false);
       }
+    }
+  }
+
+  // El Virus Supremo usa por turnos el ataque de cada jefe elemental
+  void _virusAttack(String element) {
+    final double y = position.y + 40;
+    if (element == 'fire') {
+      game.spawnLaser(pos: Vector2(game.player.position.x, y), vy: 120.0, fromPlayer: false, type: 'meteor');
+      game.addFloatingText('🔥 ¡METEORITO! 🔥', Vector2(position.x, y), Colors.orangeAccent);
+    } else if (element == 'electric') {
+      game.spawnLaser(pos: Vector2(position.x, y), vy: 240.0, fromPlayer: false, type: 'lightning');
+      game.addFloatingText('⚡ ¡RÁPIDO ZIGZAG! ⚡', Vector2(position.x, y), Colors.cyanAccent);
+    } else {
+      game.spawnLaser(pos: Vector2(position.x + (_rng.nextDouble() - 0.5) * 60, y), vy: 180.0, fromPlayer: false, type: 'acid');
+      game.addFloatingText('🧪 ¡ÁCIDO! 🧪', Vector2(position.x, y), Colors.greenAccent[400] ?? Colors.greenAccent);
     }
   }
 
@@ -805,6 +861,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
         die(silent: true);
       } else {
         position.y -= 30; // Boss rebota para no triturar al jugador de un golpe
+        _baseY -= 30; // el virus flota sobre _baseY: también rebota
       }
     }
   }
@@ -822,7 +879,21 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   void die({bool silent = false}) {
     if (!silent) {
       GameAudio.play('explosion.wav', volume: 0.12);
-      if (type == 'boss') {
+      if (type == 'boss' && isVirus) {
+        game.isBossActive = false;
+        game.clearEnemyLasers();
+        game.addScore(2000);
+        game.onAddKcoins(60);
+        game.spawnParticles(position.clone(), '🔥', 20, speed: 4.0);
+        game.spawnParticles(position.clone(), '⭐', 15, speed: 3.0);
+        game.addFloatingText('🏆 ¡VIRUS SUPREMO DERROTADO! 🏆', Vector2(game.size.x / 2, game.size.y * 0.4), Colors.amberAccent, size: 20);
+        game.addFloatingText('Logro: Héroe Galáctico', Vector2(game.size.x / 2, game.size.y * 0.47), Colors.greenAccent, size: 16);
+        _dropItem(guaranteed: true, dx: -20);
+        _dropItem(guaranteed: true, dx: 20);
+        HapticFeedback.heavyImpact();
+        game.shakeScreen(duration: 0.8, intensity: 18.0);
+        game.onVirusDefeated?.call();
+      } else if (type == 'boss') {
         game.isBossActive = false;
         game.clearEnemyLasers(); // pantalla limpia para la siguiente oleada
         int reward = 500 + (game.nextBossIndex - 1) * 100;
@@ -850,11 +921,11 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     removeFromParent();
   }
 
-  void _dropItem({bool guaranteed = false}) {
+  void _dropItem({bool guaranteed = false, double dx = 0}) {
     double dropChance = game.activeBuffCategory == AchievementCategory.calendar ? 0.38 : 0.28;
     if (guaranteed || type == 'boss' || _rng.nextDouble() < dropChance) {
       String pType = ['triple', 'burst', 'shield', 'life'][_rng.nextInt(4)];
-      game.add(PowerupItem(type: pType)..position = position.clone());
+      game.add(PowerupItem(type: pType)..position = (position.clone()..x += dx));
     }
   }
 
@@ -886,6 +957,12 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
 
   @override
   void render(Canvas canvas) {
+    if (isVirus) {
+      _renderVirus(canvas);
+      _renderBossBar(canvas);
+      return;
+    }
+
     // 1. Auras del Boss (se dibujan antes del cuerpo en tiempo real con animación)
     if (type == 'boss') {
       final center = Offset(size.x / 2, size.y / 2);
@@ -933,18 +1010,168 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     }
 
     // 3. Barra de vida del Boss (se dibuja encima del cuerpo)
-    if (type == 'boss') {
-      final center = Offset(size.x / 2, size.y / 2);
-      final barRect = Rect.fromCenter(center: Offset(center.dx, center.dy - 44), width: 60, height: 6);
-      canvas.drawRRect(RRect.fromRectAndRadius(barRect, const Radius.circular(3)), _barBgPaint);
-      double lifePct = (hp / maxHp).clamp(0.0, 1.0);
-      final lifeRect = Rect.fromLTWH(barRect.left, barRect.top, 60 * lifePct, 6);
-      Color hpColor = Colors.redAccent;
-      if (bossType == 'electric') hpColor = Colors.cyanAccent;
-      if (bossType == 'acid') hpColor = Colors.greenAccent[400] ?? Colors.greenAccent;
-      _hpPaint.color = hpColor;
-      canvas.drawRRect(RRect.fromRectAndRadius(lifeRect, const Radius.circular(3)), _hpPaint);
+    if (type == 'boss') _renderBossBar(canvas);
+  }
+
+  void _renderBossBar(Canvas canvas) {
+    final center = Offset(size.x / 2, size.y / 2);
+    final double barW = isVirus ? 84 : 60;
+    final barRect = Rect.fromCenter(center: Offset(center.dx, center.dy - (isVirus ? 62 : 44)), width: barW, height: 6);
+    canvas.drawRRect(RRect.fromRectAndRadius(barRect, const Radius.circular(3)), _barBgPaint);
+    double lifePct = (hp / maxHp).clamp(0.0, 1.0);
+    final lifeRect = Rect.fromLTWH(barRect.left, barRect.top, barW * lifePct, 6);
+    Color hpColor = Colors.redAccent;
+    if (bossType == 'electric') hpColor = Colors.cyanAccent;
+    if (bossType == 'acid') hpColor = Colors.greenAccent[400] ?? Colors.greenAccent;
+    if (isVirus) hpColor = virusColor;
+    _hpPaint.color = hpColor;
+    canvas.drawRRect(RRect.fromRectAndRadius(lifeRect, const Radius.circular(3)), _hpPaint);
+  }
+
+  // --- Virus Supremo: dibujo ---
+  // Paints creados una vez (REN-4). El halo depende solo del tamaño, que es fijo.
+  late final Paint _virusGlowPaint = _virusGlow(82);
+  late final Paint _virusRageGlowPaint = _virusGlow(128); // más intenso con furia
+  Paint _virusGlow(int alpha) => Paint()
+    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 1.7,
+        [virusColor.withAlpha(alpha), virusColor.withAlpha(0)], [0.5 / 1.7, 1.0]);
+  static final Paint _virusFlashPaint = Paint()..color = Colors.white.withAlpha(191);
+  // Por elemento: relleno, centro y brillo del núcleo que orbita
+  static final Map<String, List<Paint>> _virusCorePaints = {
+    'fire': _corePaints(const Color(0xFFFF6D00), const Color(0xFFFFEB3B)),
+    'electric': _corePaints(const Color(0xFF00B8D4), Colors.white),
+    'acid': _corePaints(const Color(0xFF00C853), const Color(0xFFCCFF90)),
+  };
+  static List<Paint> _corePaints(Color outer, Color inner) => [
+        Paint()..color = outer,
+        Paint()..color = inner,
+        Paint()
+          ..color = outer.withAlpha(170)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      ];
+
+  void _renderVirus(Canvas canvas) {
+    final center = Offset(size.x / 2, size.y / 2);
+    final double half = size.x / 2;
+    final bool rage = hp / maxHp < 0.4;
+    canvas.drawCircle(center, half * 1.7, rage ? _virusRageGlowPaint : _virusGlowPaint);
+
+    // Pinchos que giran, más deprisa con furia
+    final spikes = _virusSpikesImage;
+    if (spikes != null) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(time * (rage ? 1.3 : 0.6));
+      SpriteCache.draw(canvas, spikes, const Offset(-50, -50));
+      canvas.restore();
     }
+    final body = _virusBodyImage;
+    if (body != null) SpriteCache.draw(canvas, body, Offset(center.dx - 50, center.dy - 50));
+    if (hitFlashTimer > 0) canvas.drawCircle(center, half * 0.8, _virusFlashPaint);
+
+    // Tres núcleos en órbita (fuego, rayo, ácido): el del próximo ataque crece
+    // y brilla mientras se carga, para que se pueda leer qué viene
+    final next = _virusOrder[_virusRot % 3];
+    final charge = (bossAttackTimer / _virusAttackEvery).clamp(0.0, 1.0);
+    for (int k = 0; k < 3; k++) {
+      final element = _virusOrder[k];
+      final paints = _virusCorePaints[element]!;
+      final angle = -time * 0.9 + k * 2 * pi / 3;
+      final core = Offset(center.dx + cos(angle) * half * 1.42, center.dy + sin(angle) * half * 1.42);
+      final isNext = element == next;
+      final double r = isNext ? 6 + charge * 4 : 5;
+      if (isNext) canvas.drawCircle(core, r + 3 + charge * 4, paints[2]);
+      canvas.drawCircle(core, r, paints[0]);
+      canvas.drawCircle(core, r * 0.45, paints[1]);
+    }
+  }
+
+  // Doce pinchos con bola en la punta, alrededor de [c]; [h] es el radio del virus
+  static void _drawVirusSpikes(Canvas canvas, Offset c, double h) {
+    final stalk = Paint()
+      ..color = const Color(0xFFB0128F)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    final knob = Paint()..color = virusColor;
+    final knobEdge = Paint()
+      ..color = const Color(0xFF3A0040)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (int i = 0; i < 12; i++) {
+      final a = i * 2 * pi / 12;
+      final ca = cos(a), sa = sin(a);
+      canvas.drawLine(Offset(c.dx + ca * h * 0.75, c.dy + sa * h * 0.75), Offset(c.dx + ca * h * 1.1, c.dy + sa * h * 1.1), stalk);
+      final tip = Offset(c.dx + ca * h * 1.16, c.dy + sa * h * 1.16);
+      canvas.drawCircle(tip, 4.5, knob);
+      canvas.drawCircle(tip, 4.5, knobEdge);
+    }
+  }
+
+  // Esfera magenta con manchas, ojos enfadados, boca con dientes y corona
+  static void _drawVirusBody(Canvas canvas, Offset c, double h) {
+    const dark = Color(0xFF1A0020);
+    canvas.drawCircle(c, h * 0.8, Paint()
+      ..shader = ui.Gradient.radial(Offset(c.dx - h * 0.25, c.dy - h * 0.3), h * 0.95,
+          [const Color(0xFFFF9CEB), const Color(0xFFC2189A), const Color(0xFF3A0040)], [0.0, 0.55, 1.0]));
+    canvas.drawCircle(c, h * 0.8, Paint()
+      ..color = dark
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5);
+    final blotch = Paint()..color = const Color(0x593A0040);
+    for (final (bx, by, br) in [(-0.45, 0.3, 4.0), (0.5, 0.25, 3.5), (0.1, 0.55, 3.0), (-0.15, -0.55, 2.5)]) {
+      canvas.drawCircle(Offset(c.dx + bx * h, c.dy + by * h), br, blotch);
+    }
+
+    final eye = Paint()..color = Colors.yellowAccent;
+    final eyeEdge = Paint()
+      ..color = dark
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final pupil = Paint()..color = Colors.red;
+    final brow = Paint()
+      ..color = dark
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    for (final s in [-1.0, 1.0]) {
+      canvas.save();
+      canvas.translate(c.dx + s * h * 0.3, c.dy - h * 0.18);
+      canvas.rotate(s * 0.35);
+      final eyeRect = Rect.fromCenter(center: Offset.zero, width: h * 0.42, height: h * 0.28);
+      canvas.drawOval(eyeRect, eye);
+      canvas.drawOval(eyeRect, eyeEdge);
+      canvas.drawCircle(Offset(-s * 1.5, 1), h * 0.07, pupil);
+      canvas.restore();
+      canvas.drawLine(Offset(c.dx + s * h * 0.55, c.dy - h * 0.42), Offset(c.dx + s * h * 0.1, c.dy - h * 0.28), brow);
+    }
+
+    final mouth = Path()
+      ..moveTo(c.dx - h * 0.38, c.dy + h * 0.22)
+      ..quadraticBezierTo(c.dx, c.dy + h * 0.62, c.dx + h * 0.38, c.dy + h * 0.22)
+      ..quadraticBezierTo(c.dx, c.dy + h * 0.36, c.dx - h * 0.38, c.dy + h * 0.22)
+      ..close();
+    canvas.drawPath(mouth, Paint()..color = dark);
+    final tooth = Paint()..color = Colors.white;
+    for (int i = -1; i <= 1; i++) {
+      final tx = c.dx + i * h * 0.18;
+      canvas.drawPath(Path()..moveTo(tx - 3, c.dy + h * 0.29)..lineTo(tx + 3, c.dy + h * 0.29)..lineTo(tx, c.dy + h * 0.38)..close(), tooth);
+    }
+
+    final crown = Path()
+      ..moveTo(c.dx - h * 0.42, c.dy - h * 0.72)
+      ..lineTo(c.dx - h * 0.5, c.dy - h * 1.1)
+      ..lineTo(c.dx - h * 0.22, c.dy - h * 0.9)
+      ..lineTo(c.dx, c.dy - h * 1.25)
+      ..lineTo(c.dx + h * 0.22, c.dy - h * 0.9)
+      ..lineTo(c.dx + h * 0.5, c.dy - h * 1.1)
+      ..lineTo(c.dx + h * 0.42, c.dy - h * 0.72)
+      ..close();
+    canvas.drawPath(crown, Paint()
+      ..shader = ui.Gradient.linear(Offset(c.dx, c.dy - h * 1.25), Offset(c.dx, c.dy - h * 0.75), [const Color(0xFFFFE082), const Color(0xFFFF8F00)]));
+    canvas.drawPath(crown, Paint()
+      ..color = const Color(0xFF5D4037)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
+    canvas.drawCircle(Offset(c.dx, c.dy - h * 0.88), 2.5, Paint()..color = Colors.redAccent);
   }
 
   void _drawEnemyVector(Canvas canvas, Offset center, double half, {required bool isDamaged}) {
@@ -1036,7 +1263,16 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
 
 class PowerupItem extends PositionComponent with HasGameReference<PoopInvadersFlameGame>, CollisionCallbacks {
   final String type;
-  
+
+  // Caen en una caja oscura de borde vivo, balanceándose y latiendo: los
+  // disparos enemigos son bolas que caen rectas, y antes se confundían
+  static const double _swayPx = 12.0; // balanceo lateral
+  static const double _swayHz = 0.6; // balanceos por segundo
+  static const double _pulse = 0.1; // latido, fracción del tamaño
+  double _t = 0;
+  double _x0 = 0;
+  ui.Image? _cachedBox;
+
   PowerupItem({required this.type}) {
     size = Vector2(28, 28);
     anchor = Anchor.center;
@@ -1044,9 +1280,18 @@ class PowerupItem extends PositionComponent with HasGameReference<PoopInvadersFl
   }
 
   @override
+  Future<void> onLoad() async {
+    _x0 = position.x;
+    // Una textura por tipo, compartida (el brillo usa MaskFilter: no por frame)
+    _cachedBox = await SpriteCache.getOrCreate('invaders_powerup|$type', 52, 52, (canvas) => _drawBox(canvas, const Offset(26, 26), _look.$1));
+  }
+
+  @override
   void update(double dt) {
     super.update(dt);
+    _t += dt;
     position.y += 100.0 * dt;
+    position.x = (_x0 + sin(_t * 2 * pi * _swayHz) * _swayPx).clamp(18.0, game.size.x - 18.0);
     if (position.y > game.size.y + 50) removeFromParent();
   }
 
@@ -1075,24 +1320,45 @@ class PowerupItem extends PositionComponent with HasGameReference<PoopInvadersFl
     }
   }
 
-  // REN-4: color y emoji fijos por tipo; el Paint con MaskFilter se crea una
-  // vez por objeto, no en cada frame
+  // REN-4: color y emoji fijos por tipo
   late final (Color, String) _look = switch (type) {
     'burst' => (Colors.cyan, '⚡'),
     'shield' => (Colors.blue, '🧼'),
     'life' => (Colors.redAccent, '💖'),
     _ => (Colors.amber, '⭐'),
   };
-  late final Paint _glowPaint = Paint()
-    ..color = _look.$1.withAlpha(90)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6);
+
+  // Caja de 32 px con brillo, fondo oscuro, borde del color del tipo y un
+  // filo blanco interior; se rasteriza una vez por tipo
+  static void _drawBox(Canvas canvas, Offset c, Color color) {
+    final box = RRect.fromRectAndRadius(Rect.fromCenter(center: c, width: 32, height: 32), const Radius.circular(8));
+    canvas.drawRRect(box, Paint()
+      ..color = color.withAlpha(150)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+    canvas.drawRRect(box, Paint()..color = const Color(0xEB0F172A));
+    canvas.drawRRect(box, Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3);
+    final inner = RRect.fromRectAndRadius(Rect.fromCenter(center: c, width: 25, height: 25), const Radius.circular(5.5));
+    canvas.drawRRect(inner, Paint()
+      ..color = Colors.white.withAlpha(128)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
+  }
 
   @override
   void render(Canvas canvas) {
     final center = Offset(size.x / 2, size.y / 2);
-    canvas.drawCircle(center, 14, _glowPaint);
-
-    EmojiSprites.draw(canvas, _look.$2, 16, center);
+    final scale = 1 + sin(_t * 7.5) * _pulse; // late
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(scale);
+    canvas.translate(-center.dx, -center.dy);
+    final box = _cachedBox;
+    if (box != null) SpriteCache.draw(canvas, box, Offset(center.dx - 26, center.dy - 26));
+    EmojiSprites.draw(canvas, _look.$2, 20, center);
+    canvas.restore();
   }
 }
 
