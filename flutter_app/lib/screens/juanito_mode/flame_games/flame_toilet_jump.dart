@@ -7,7 +7,7 @@ import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../game_palette.dart';
-import '../shared_game_components.dart' show PoopBlink, PoopSkinDrawer, GameAudio, FloatingTextComponent;
+import '../shared_game_components.dart' show BacteriaDrawer, PoopBlink, PoopSkinDrawer, GameAudio, FloatingTextComponent;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -43,8 +43,6 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
   // Variables for drag control
   double horizontalVelocity = 0;
 
-  ui.Image? cachedBacteriaImage;
-
   ToiletJumpFlameGame({
     required this.equippedSkin,
     required this.hasInitialSpring,
@@ -58,39 +56,6 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
   @override
   Future<void> onLoad() async {
     super.onLoad();
-
-    // Textura compartida entre partidas; se libera al salir del Modo Juanito
-    // Lienzo de 36 (30 + 3 por lado): las puntas llegan a 17 del centro
-    cachedBacteriaImage = await SpriteCache.getOrCreate('jump_bacteria', 36, 36, (canvas) {
-      const center = Offset(18, 18);
-      const half = 15.0;
-      final paint = Paint()
-        ..shader = ui.Gradient.radial(Offset(center.dx - 3, center.dy - 3), half, [Colors.purpleAccent[200]!, Colors.purple[800]!]);
-      
-      final path = Path();
-      const points = 10;
-      const angleStep = (2 * pi) / points;
-      for (int i = 0; i < points; i++) {
-        double angle = i * angleStep;
-        double r = half + (i % 2 == 0 ? 2.0 : -1.0);
-        double px = center.dx + cos(angle) * r;
-        double py = center.dy + sin(angle) * r;
-        if (i == 0) {
-          path.moveTo(px, py);
-        } else {
-          path.lineTo(px, py);
-        }
-      }
-      path.close();
-      canvas.drawPath(path, paint);
-      
-      final eyePaint = Paint()..color = Colors.redAccent;
-      final pupilPaint = Paint()..color = Colors.white;
-      canvas.drawCircle(Offset(center.dx - 4.5, center.dy - 1.5), 3.0, eyePaint);
-      canvas.drawCircle(Offset(center.dx - 5.5, center.dy - 2.5), 1.0, pupilPaint);
-      canvas.drawCircle(Offset(center.dx + 4.5, center.dy - 1.5), 3.0, eyePaint);
-      canvas.drawCircle(Offset(center.dx + 3.5, center.dy - 2.5), 1.0, pupilPaint);
-    });
 
     world = World();
     cameraComponent = CameraComponent(world: world)..viewfinder.anchor = Anchor.center;
@@ -616,16 +581,39 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
   double baseY;
   bool isDead = false;
 
+  /// Al pisarla se aplasta y cae; desaparece pasado este tiempo
+  static const double squashDuration = 0.35;
+  double _deadTime = 0;
+
+  // Reloj de los pinchos, que ondulan (time va más rápido con el nivel)
+  double _wobbleTime = 0;
+
+  // La bacteria compartida tiene el cuerpo de radio 12; aquí mide 15, como
+  // el hitbox
+  static const double _scale = 15 / BacteriaDrawer.bodyRadius;
+
   BacteriaEnemy({required double xPos, required double yPos, required this.startVx}) : baseY = yPos {
     position = Vector2(xPos, yPos);
     size = Vector2(30, 30);
     add(CircleHitbox(radius: 15));
   }
 
+  /// Aplastamiento al pisarla (ancho, alto), rápido al principio
+  static (double, double) squash(double deadTime) {
+    final double k = (deadTime / squashDuration * 4).clamp(0.0, 1.0);
+    return (1 + 0.5 * k, 1 - 0.65 * k);
+  }
+
   @override
   void update(double dt) {
     super.update(dt);
-    if (isDead) return;
+    _wobbleTime += dt;
+    if (isDead) {
+      _deadTime += dt;
+      position.y += 220 * dt; // cae aplastada
+      if (_deadTime >= squashDuration) removeFromParent();
+      return;
+    }
 
     position.x += startVx * dt;
     time += dt * (5.0 + game.level);
@@ -649,7 +637,7 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
       bool fromTop = other.velocityY > 0 && other.position.y + 10 < position.y + size.y / 2;
 
       if (fromTop) {
-        isDead = true;
+        isDead = true; // se aplasta y cae; update la quita después
         other.velocityY = -300.0;
         other.availableDoubleJumps = 1;
         game.bonusScore += 100;
@@ -658,7 +646,6 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
         game.coinsEarned += 5;
         game.addFloatingText('+100 · 5 K\$', position.clone(), Colors.orangeAccent);
         HapticFeedback.mediumImpact();
-        removeFromParent(); // Desaparece
       } else {
         // El usuario especificó que Jetpack y Globo NO desactivan la vulnerabilidad
         game.triggerGameOver();
@@ -668,43 +655,17 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
 
   @override
   void render(Canvas canvas) {
-    if (isDead) return;
-    
-    if (game.cachedBacteriaImage != null) {
-      SpriteCache.draw(canvas, game.cachedBacteriaImage!, const Offset(-3, -3));
-    } else {
-      // Fallback vectorial
-      final center = Offset(size.x / 2, size.y / 2);
-      final half = size.x / 2;
-      
-      final paint = Paint()
-        ..shader = ui.Gradient.radial(Offset(center.dx - 3, center.dy - 3), half, [Colors.purpleAccent[200]!, Colors.purple[800]!]);
-      
-      final path = Path();
-      const points = 10;
-      const angleStep = (2 * pi) / points;
-      final timeMs = DateTime.now().millisecondsSinceEpoch;
-      
-      for (int i = 0; i < points; i++) {
-        double angle = i * angleStep;
-        double wave = sin(timeMs * 0.015 + i) * 2.0;
-        double r = half + (i % 2 == 0 ? 4.0 + wave : -1.5);
-        double px = center.dx + cos(angle) * r;
-        double py = center.dy + sin(angle) * r;
-        if (i == 0) {
-          path.moveTo(px, py);
-        } else {
-          path.lineTo(px, py);
-        }
-      }
-      path.close();
-      canvas.drawPath(path, paint);
-
-      // Eyes
-      final eyePaint = Paint()..color = Colors.redAccent;
-      canvas.drawCircle(Offset(center.dx - half * 0.35, center.dy - half * 0.1), 4.0, eyePaint);
-      canvas.drawCircle(Offset(center.dx + half * 0.35, center.dy - half * 0.1), 4.0, eyePaint);
+    canvas.save();
+    canvas.translate(size.x / 2, size.y / 2);
+    if (isDead) {
+      // Aplastada contra el suelo (el borde de abajo no se mueve)
+      final (sx, sy) = squash(_deadTime);
+      canvas.translate(0, size.y / 2);
+      canvas.scale(sx, sy);
+      canvas.translate(0, -size.y / 2);
     }
+    canvas.scale(_scale, _scale);
+    BacteriaDrawer.draw(canvas, _wobbleTime);
+    canvas.restore();
   }
 }
-
