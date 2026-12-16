@@ -460,20 +460,15 @@ class PipePair extends PositionComponent with HasGameReference<FlappyPoopFlameGa
 
   static const double pipeWidth = 50.0;
 
-  // Los gradientes solo dependen del ancho (fijo): compartidos entre todas las
-  // tuberías y frames, en vez de crear dos ui.Gradient por tubería y por frame
-  static final Paint _pipePaint = Paint()
-    ..shader = ui.Gradient.linear(
-      const Offset(0, 0), const Offset(pipeWidth, 0),
-      [const Color(0xFF166534), const Color(0xFF22C55E), const Color(0xFF4ADE80), const Color(0xFF166534)],
-      [0.0, 0.35, 0.5, 1.0],
-    );
-  static final Paint _rimPaint = Paint()
-    ..shader = ui.Gradient.linear(
-      const Offset(-3, 0), const Offset(pipeWidth + 3, 0),
-      [const Color(0xFF15803D), const Color(0xFF4ADE80), const Color(0xFF86EFAC), const Color(0xFF166534)],
-      [0.0, 0.35, 0.5, 1.0],
-    );
+  // Estilo de las portadas: verde plano con franja de luz, brillo fino y
+  // franja de sombra, y contorno oscuro. Paints compartidos entre todas las
+  // tuberías y frames (REN-4)
+  static final Paint _pipePaint = Paint()..color = GamePalette.pipeBase;
+  static final Paint _pipeLightPaint = Paint()..color = GamePalette.pipeLight;
+  static final Paint _pipeShinePaint = Paint()..color = GamePalette.pipeShine;
+  static final Paint _pipeShadePaint = Paint()..color = GamePalette.pipeShade;
+  static final Paint _rimShadowPaint = Paint()..color = Colors.black.withAlpha(60);
+  static const double _rimHeight = 18.0;
 
   PipePair({required this.gapY, required this.gapHeight, required this.hasStar}) {
     baseGapY = gapY;
@@ -566,10 +561,19 @@ class PipePair extends PositionComponent with HasGameReference<FlappyPoopFlameGa
 
   // REN-4: sombra, contorno y brillo de la estrella también compartidos
   static final Paint _shadowPaint = Paint()..color = Colors.black.withAlpha(50)..style = PaintingStyle.fill;
-  static final Paint _strokePaint = Paint()..color = const Color(0xFF14532D)..style = PaintingStyle.stroke..strokeWidth = 1.8;
+  static final Paint _strokePaint = Paint()..color = GamePalette.pipeOutline..style = PaintingStyle.stroke..strokeWidth = 2.5;
   static final Paint _starGlowPaint = Paint()
     ..color = Colors.amber.withAlpha(80)
     ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 6);
+
+  // Un tramo de tubo (cuerpo o boca): relleno, franjas y contorno
+  static void _drawTube(Canvas canvas, Rect r) {
+    canvas.drawRect(r, _pipePaint);
+    canvas.drawRect(Rect.fromLTWH(r.left + r.width * 0.12, r.top, r.width * 0.16, r.height), _pipeLightPaint);
+    canvas.drawRect(Rect.fromLTWH(r.left + r.width * 0.32, r.top, r.width * 0.05, r.height), _pipeShinePaint);
+    canvas.drawRect(Rect.fromLTWH(r.right - r.width * 0.22, r.top, r.width * 0.14, r.height), _pipeShadePaint);
+    canvas.drawRect(r, _strokePaint);
+  }
 
   @override
   void render(Canvas canvas) {
@@ -577,17 +581,17 @@ class PipePair extends PositionComponent with HasGameReference<FlappyPoopFlameGa
     canvas.drawRect(Rect.fromLTWH(5, 0, width, gapY), _shadowPaint);
     canvas.drawRect(Rect.fromLTWH(5, gapY + gapHeight, width, height - (gapY + gapHeight)), _shadowPaint);
 
-    // Tubería superior
-    canvas.drawRect(Rect.fromLTWH(0, 0, width, gapY), _pipePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY - 18, width + 6, 18), _rimPaint);
-    canvas.drawRect(Rect.fromLTWH(0, 0, width, gapY), _strokePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY - 18, width + 6, 18), _strokePaint);
+    // Tubería superior: cuerpo (su borde de arriba queda fuera de pantalla),
+    // banda de sombra sobre la boca y boca
+    _drawTube(canvas, Rect.fromLTWH(0, -3, width, gapY - _rimHeight + 3));
+    canvas.drawRect(Rect.fromLTWH(1.25, gapY - _rimHeight - 5, width - 2.5, 5), _rimShadowPaint);
+    _drawTube(canvas, Rect.fromLTWH(-3, gapY - _rimHeight, width + 6, _rimHeight));
 
-    // Tubería inferior
-    canvas.drawRect(Rect.fromLTWH(0, gapY + gapHeight, width, height - (gapY + gapHeight)), _pipePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY + gapHeight, width + 6, 18), _rimPaint);
-    canvas.drawRect(Rect.fromLTWH(0, gapY + gapHeight, width, height - (gapY + gapHeight)), _strokePaint);
-    canvas.drawRect(Rect.fromLTWH(-3, gapY + gapHeight, width + 6, 18), _strokePaint);
+    // Tubería inferior, igual pero al revés
+    final bottomTop = gapY + gapHeight;
+    _drawTube(canvas, Rect.fromLTWH(0, bottomTop + _rimHeight, width, height - bottomTop - _rimHeight + 3));
+    canvas.drawRect(Rect.fromLTWH(1.25, bottomTop + _rimHeight, width - 2.5, 5), _rimShadowPaint);
+    _drawTube(canvas, Rect.fromLTWH(-3, bottomTop, width + 6, _rimHeight));
 
     // Estrella
     if (hasStar && !starCollected) {

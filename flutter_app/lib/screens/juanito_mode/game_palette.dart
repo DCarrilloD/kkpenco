@@ -12,6 +12,13 @@ abstract final class GamePalette {
   static const Color cheek = Color(0xB3FF7A93);
   static const Color wingOutline = Color(0xFF3F4A66);
 
+  // Tuberías de Flappy Poop
+  static const Color pipeOutline = Color(0xFF0F3D1F);
+  static const Color pipeBase = Color(0xFF2FBF4A);
+  static const Color pipeLight = Color(0xFF7EE08F);
+  static const Color pipeShine = Color(0xFFD3F9D8);
+  static const Color pipeShade = Color(0xFF1F8A35);
+
   /// Franjas de la skin 🌈, de arriba abajo
   static const List<Color> rainbow = [
     Color(0xFFEF4444),
