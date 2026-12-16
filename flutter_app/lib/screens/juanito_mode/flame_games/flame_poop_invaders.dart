@@ -982,7 +982,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   // Aura del jefe de fuego: el degradado solo depende del tamaño (fijo) y el
   // Path se reutiliza entre frames
   late final Paint _fireAuraPaint = Paint()
-    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 1.5,
+    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 2.0,
         [Colors.yellow, Colors.orangeAccent, Colors.redAccent, Colors.transparent], [0.0, 0.33, 0.66, 1.0]);
   late final Path _fireAuraPath = Path();
   // Chispas del jefe eléctrico: se renuevan cada 80 ms, no en cada frame
@@ -1006,11 +1006,23 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       if (bossType == 'fire') {
         final double wave1 = sin(timeMs * 0.02) * 4.0;
         final double wave2 = cos(timeMs * 0.025) * 3.0;
+        // Llama cerrada con tres lenguas que se mueven; se cierra por debajo
+        // del cuerpo (antes se cerraba en recto a la altura del centro y se
+        // veía cortada)
+        // x() e y(): fracción del radio, desde el centro
+        double x(double f) => center.dx + f * half;
+        double y(double f) => center.dy + f * half;
+        final double lx = wave2 * 0.5;
         _fireAuraPath
           ..reset()
-          ..moveTo(center.dx - half * 0.9, center.dy)
-          ..quadraticBezierTo(center.dx - half * 1.2 + wave1, center.dy - half * 1.2 + wave2, center.dx, center.dy - half * 1.8)
-          ..quadraticBezierTo(center.dx + half * 1.2 - wave2, center.dy - half * 1.2 + wave1, center.dx + half * 0.9, center.dy)
+          ..moveTo(x(-0.95), y(0.45))
+          ..quadraticBezierTo(x(-1.3) + wave1, y(-0.3), x(-0.7) + lx, y(-1.3) + wave1)
+          ..quadraticBezierTo(x(-0.45), y(-1.05), x(-0.32), y(-0.95))
+          ..quadraticBezierTo(x(-0.25), y(-1.3), x(0) + lx, y(-1.7) + wave2)
+          ..quadraticBezierTo(x(0.25), y(-1.3), x(0.32), y(-0.95))
+          ..quadraticBezierTo(x(0.45), y(-1.05), x(0.7) + lx, y(-1.3) - wave1)
+          ..quadraticBezierTo(x(1.3) - wave1, y(-0.3), x(0.95), y(0.45))
+          ..quadraticBezierTo(x(0), y(1.25), x(-0.95), y(0.45))
           ..close();
         canvas.drawPath(_fireAuraPath, _fireAuraPaint);
       } else if (bossType == 'electric') {
@@ -1063,14 +1075,17 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   }
 
   // --- Virus Supremo: dibujo ---
-  // Paints creados una vez (REN-4). El halo depende solo del tamaño, que es fijo.
-  late final Paint _virusGlowPaint = _virusGlow(82);
-  late final Paint _virusRageGlowPaint = _virusGlow(128); // más intenso con furia
-  Paint _virusGlow(int alpha) => Paint()
-    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 1.7,
-        [virusColor.withAlpha(alpha), virusColor.withAlpha(0)], [0.5 / 1.7, 1.0]);
+  // Paints creados una vez (REN-4), en tonos planos como las portadas: el
+  // halo son dos círculos translúcidos que laten (antes, un degradado)
+  static final Paint _virusGlowPaint = Paint()..color = virusColor.withAlpha(34);
+  static final Paint _virusRageGlowPaint = Paint()..color = virusColor.withAlpha(58); // más intenso con furia
   static final Paint _virusFlashPaint = Paint()..color = Colors.white.withAlpha(191);
-  // Por elemento: relleno, centro y brillo del núcleo que orbita
+  static final Paint _coreOutlinePaint = Paint()
+    ..color = const Color(0xFF3A0040)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.4;
+  // Por elemento: relleno, centro y halo del núcleo que orbita (el halo,
+  // translúcido y sin desenfoque: antes era un MaskFilter.blur en cada frame)
   static final Map<String, List<Paint>> _virusCorePaints = {
     'fire': _corePaints(const Color(0xFFFF6D00), const Color(0xFFFFEB3B)),
     'electric': _corePaints(const Color(0xFF00B8D4), Colors.white),
@@ -1079,16 +1094,23 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   static List<Paint> _corePaints(Color outer, Color inner) => [
         Paint()..color = outer,
         Paint()..color = inner,
-        Paint()
-          ..color = outer.withAlpha(170)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        Paint()..color = outer.withAlpha(90),
       ];
+
+  // Órbita de los núcleos, achatada: por arriba no llegan a la barra de
+  // vida (antes, en círculo, pasaban por debajo de ella)
+  static const double coreOrbitX = 1.42;
+  static const double coreOrbitY = 1.1;
 
   void _renderVirus(Canvas canvas) {
     final center = Offset(size.x / 2, size.y / 2);
     final double half = size.x / 2;
     final bool rage = hp / maxHp < 0.4;
-    canvas.drawCircle(center, half * 1.7, rage ? _virusRageGlowPaint : _virusGlowPaint);
+    final glow = rage ? _virusRageGlowPaint : _virusGlowPaint;
+    final double beat = 0.05 * sin(time * 4);
+    canvas.drawCircle(center, half * (1.45 + beat), glow);
+    canvas.drawCircle(center, half * (1.2 + beat), glow);
+    _renderCores(canvas, front: false); // los de atrás, tapados por el virus
 
     // Pinchos que giran, más deprisa con furia
     final spikes = _virusSpikesImage;
@@ -1102,21 +1124,29 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     final body = _virusBodyImage;
     if (body != null) SpriteCache.draw(canvas, body, Offset(center.dx - 50, center.dy - 50));
     if (hitFlashTimer > 0) canvas.drawCircle(center, half * 0.8, _virusFlashPaint);
+    _renderCores(canvas, front: true);
+  }
 
-    // Tres núcleos en órbita (fuego, rayo, ácido): el del próximo ataque crece
-    // y brilla mientras se carga, para que se pueda leer qué viene
+  // Tres núcleos en órbita (fuego, rayo, ácido), como un anillo inclinado: la
+  // mitad de atrás pasa por detrás del virus. El del próximo ataque crece y
+  // brilla mientras se carga, para que se pueda leer qué viene
+  void _renderCores(Canvas canvas, {required bool front}) {
+    final center = Offset(size.x / 2, size.y / 2);
+    final double half = size.x / 2;
     final next = _virusOrder[_virusRot % 3];
     final charge = (bossAttackTimer / _virusAttackEvery).clamp(0.0, 1.0);
     for (int k = 0; k < 3; k++) {
       final element = _virusOrder[k];
       final paints = _virusCorePaints[element]!;
       final angle = -time * 0.9 + k * 2 * pi / 3;
-      final core = Offset(center.dx + cos(angle) * half * 1.42, center.dy + sin(angle) * half * 1.42);
+      if ((sin(angle) >= 0) != front) continue;
+      final core = Offset(center.dx + cos(angle) * half * coreOrbitX, center.dy + sin(angle) * half * coreOrbitY);
       final isNext = element == next;
       final double r = isNext ? 6 + charge * 4 : 5;
       if (isNext) canvas.drawCircle(core, r + 3 + charge * 4, paints[2]);
       canvas.drawCircle(core, r, paints[0]);
       canvas.drawCircle(core, r * 0.45, paints[1]);
+      canvas.drawCircle(core, r, _coreOutlinePaint);
     }
   }
 
@@ -1141,12 +1171,17 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
     }
   }
 
-  // Esfera magenta con manchas, ojos enfadados, boca con dientes y corona
+  // Esfera magenta con manchas, ojos enfadados, boca con dientes y corona, en
+  // tonos planos como las portadas (antes, degradados)
   static void _drawVirusBody(Canvas canvas, Offset c, double h) {
     const dark = Color(0xFF1A0020);
-    canvas.drawCircle(c, h * 0.8, Paint()
-      ..shader = ui.Gradient.radial(Offset(c.dx - h * 0.25, c.dy - h * 0.3), h * 0.95,
-          [const Color(0xFFFF9CEB), const Color(0xFFC2189A), const Color(0xFF3A0040)], [0.0, 0.55, 1.0]));
+    final sphere = Rect.fromCircle(center: c, radius: h * 0.8);
+    canvas.drawOval(sphere, Paint()..color = const Color(0xFFC2189A)); // sombra
+    canvas.save();
+    canvas.clipPath(Path()..addOval(sphere));
+    canvas.drawCircle(c.translate(-h * 0.1, -h * 0.12), h * 0.8, Paint()..color = virusColor);
+    canvas.drawOval(Rect.fromCenter(center: c.translate(-h * 0.36, -h * 0.42), width: h * 0.42, height: h * 0.26), Paint()..color = const Color(0xFFFF9CEB));
+    canvas.restore();
     canvas.drawCircle(c, h * 0.8, Paint()
       ..color = dark
       ..style = PaintingStyle.stroke
@@ -1199,8 +1234,12 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
       ..lineTo(c.dx + h * 0.5, c.dy - h * 1.1)
       ..lineTo(c.dx + h * 0.42, c.dy - h * 0.72)
       ..close();
-    canvas.drawPath(crown, Paint()
-      ..shader = ui.Gradient.linear(Offset(c.dx, c.dy - h * 1.25), Offset(c.dx, c.dy - h * 0.75), [const Color(0xFFFFE082), const Color(0xFFFF8F00)]));
+    // Corona dorada: base y sombra abajo, planas
+    canvas.drawPath(crown, Paint()..color = const Color(0xFFFF8F00));
+    canvas.save();
+    canvas.clipPath(crown);
+    canvas.drawPath(crown.shift(Offset(0, -h * 0.1)), Paint()..color = const Color(0xFFFFC94A));
+    canvas.restore();
     canvas.drawPath(crown, Paint()
       ..color = const Color(0xFF5D4037)
       ..style = PaintingStyle.stroke
@@ -1308,9 +1347,10 @@ class PowerupItem extends PositionComponent with HasGameReference<PoopInvadersFl
   ui.Image? _cachedBox;
 
   PowerupItem({required this.type}) {
-    size = Vector2(28, 28);
+    // Del tamaño de la caja que se ve (32 px; antes el hitbox medía 28)
+    size = Vector2(32, 32);
     anchor = Anchor.center;
-    add(CircleHitbox(radius: 14));
+    add(CircleHitbox(radius: 16));
   }
 
   @override
