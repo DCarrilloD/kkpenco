@@ -162,9 +162,16 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
   }
 
   void handleItemCaught(FallingItem item) {
-    item.removeFromParent();
+    final bool isBad = item.type == CatchItemType.bacteria || item.type == CatchItemType.chlorineBomb;
+    // Lo bueno se hunde en el agua (solo se ve: ya no choca y ya puntúa); lo
+    // malo desaparece al tocar el asiento
+    if (isBad) {
+      item.removeFromParent();
+    } else {
+      item.swallow();
+    }
     
-    if (item.type == CatchItemType.bacteria || item.type == CatchItemType.chlorineBomb) {
+    if (isBad) {
       if (toilet.hasShield) {
         toilet.hasShield = false;
         toilet.startHitFlash();
@@ -321,7 +328,10 @@ class BackgroundComponent extends PositionComponent with HasGameReference<CacaCa
     // 3. Cuadraditos de colores, más abajo y en los lados
     final pixel = Paint();
     for (var i = 0; i < 40; i++) {
-      final color = game.isFeverMode ? GamePalette.gold : GamePalette.rainbow[r.nextInt(GamePalette.rainbow.length)];
+      // El color se sortea también en la fiebre, para que los cuadraditos no
+      // cambien de sitio al entrar o salir de ella
+      final Color rainbow = GamePalette.rainbow[r.nextInt(GamePalette.rainbow.length)];
+      final Color color = game.isFeverMode ? GamePalette.gold : rainbow;
       pixel.color = color.withAlpha(50 + r.nextInt(60));
       final double x = r.nextBool() ? r.nextDouble() * w * 0.3 : w - r.nextDouble() * w * 0.3;
       final double y = h * (0.35 + 0.65 * r.nextDouble());
@@ -485,8 +495,9 @@ class ToiletPlayer extends PositionComponent with HasGameReference<CacaCatchFlam
 
   // Las auras rodean el váter entero, tapa incluida
   static const Offset _auraCenter = Offset(0, -12);
-  // Centro del asiento (y del hitbox), respecto al del componente
-  static const Offset _seatCenter = Offset(0, -21);
+  /// Centro del asiento y del agua (y casi del hitbox), respecto al del
+  /// componente
+  static const Offset seatCenter = Offset(0, -21);
 
   @override
   void render(Canvas canvas) {
@@ -503,9 +514,9 @@ class ToiletPlayer extends PositionComponent with HasGameReference<CacaCatchFlam
 
     // Se inclina girando sobre el asiento, que así no se aparta del hitbox,
     // y rebota desde el pie (y = 30); el hitbox no se mueve
-    canvas.translate(_seatCenter.dx, _seatCenter.dy);
+    canvas.translate(seatCenter.dx, seatCenter.dy);
     canvas.rotate(_tilt);
-    canvas.translate(-_seatCenter.dx, -_seatCenter.dy);
+    canvas.translate(-seatCenter.dx, -seatCenter.dy);
     final (sx, sy) = gulp(_sinceCatch);
     canvas.translate(0, size.y / 2);
     canvas.scale(sx, sy);
@@ -650,17 +661,34 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   ui.Image? cachedImage;
 
   // Fase del balanceo al caer: distinta en cada objeto para que no se mezan
-  // todos a la vez
-  final double _swayPhase = _rng.nextDouble() * 2 * pi;
+  // todos a la vez (los tests pueden fijarla)
+  final double _swayPhase;
   static final Random _rng = Random();
 
   static const double textureSize = 48;
   static const double poopSize = 24;
 
-  FallingItem({required this.type, required this.speed, required this.skin}) {
+  // Al tragarlo, el váter se lo lleva hasta el agua y lo encoge
+  static const double swallowDuration = 0.14;
+  double _swallowAge = -1; // < 0: todavía cae
+  final Vector2 _swallowFrom = Vector2.zero();
+  bool get isSwallowed => _swallowAge >= 0;
+
+  FallingItem({required this.type, required this.speed, required this.skin, double? swayPhase})
+      : _swayPhase = swayPhase ?? _rng.nextDouble() * 2 * pi {
     size = Vector2(30, 30);
     anchor = Anchor.center;
     add(CircleHitbox(radius: 12, position: Vector2(3, 3)));
+  }
+
+  /// Giro del balanceo al caer
+  static double swayAngle(double age, double phase) => sin(age * 3 + phase) * 0.22;
+
+  /// El váter se lo traga: deja de caer y de chocar, y en [swallowDuration]
+  /// llega al agua encogiéndose y desaparece
+  void swallow() {
+    _swallowAge = 0;
+    _swallowFrom.setFrom(position);
   }
 
   /// Clave de la textura de [type]: la caca, una por skin; la bacteria no
@@ -687,9 +715,7 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   /// Prepara las texturas de todos los objetos; el juego lo llama al cargar
   /// para que el primero de cada tipo no aparezca un frame tarde
   static Future<void> preload(String skin) async {
-    for (final type in CatchItemType.values) {
-      await _texture(type, skin);
-    }
+    await Future.wait([for (final type in CatchItemType.values) _texture(type, skin)]);
   }
 
   @override
@@ -701,6 +727,23 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   void update(double dt) {
     super.update(dt);
     age += dt;
+
+    if (isSwallowed) {
+      _swallowAge += dt;
+      if (_swallowAge >= swallowDuration) {
+        removeFromParent();
+        return;
+      }
+      // Cae deprisa al agua del váter (que puede estar moviéndose) y frena
+      final double t = _swallowAge / swallowDuration;
+      final double k = 1 - (1 - t) * (1 - t);
+      final Vector2 toilet = game.toilet.position;
+      position.setValues(
+        _swallowFrom.x + (toilet.x + ToiletPlayer.seatCenter.dx - _swallowFrom.x) * k,
+        _swallowFrom.y + (toilet.y + ToiletPlayer.seatCenter.dy - _swallowFrom.y) * k,
+      );
+      return;
+    }
     
     // Aplicar gravedad y magnetismo
     double currentSpeed = speed;
@@ -735,7 +778,7 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   @override
   void onCollisionStart(Set<Vector2> intersectionPoints, PositionComponent other) {
     super.onCollisionStart(intersectionPoints, other);
-    if (other is ToiletPlayer) {
+    if (other is ToiletPlayer && !isSwallowed) {
       game.handleItemCaught(this);
     }
   }
@@ -771,10 +814,16 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   void render(Canvas canvas) {
     canvas.save();
     canvas.translate(size.x / 2, size.y / 2);
+    if (isSwallowed) {
+      // Encoge sobre todo al final, cuando ya está en el agua
+      final double t = _swallowAge / swallowDuration;
+      final double shrink = 1 - t * t;
+      canvas.scale(shrink, shrink);
+    }
     if (type == CatchItemType.bacteria) {
       _drawBacteria(canvas, age);
     } else {
-      canvas.rotate(sin(age * 3 + _swayPhase) * 0.22);
+      canvas.rotate(swayAngle(age, _swayPhase));
       if (type == CatchItemType.goldenPoop) {
         canvas.drawCircle(Offset.zero, 15 + 1.5 * sin(age * 6), _goldGlowPaint);
       }

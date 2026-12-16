@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
@@ -8,8 +9,9 @@ import 'package:kkpenco/screens/juanito_mode_screen.dart';
 
 /// Váter de Caca Catch: rebota y pone cara contenta al tragar algo bueno, de
 /// dolor (con destello rojo) al hacerse daño, destello blanco si el escudo
-/// para el golpe, parpadea, se inclina al moverse y se pinta en todos los
-/// estados sin desequilibrar el lienzo.
+/// para el golpe, parpadea, se inclina al moverse sin que el agua se salga
+/// del hitbox, lo bueno se hunde en el agua y se pinta en todos los estados
+/// sin desequilibrar el lienzo.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => JuanitoModeScreen.isMuted = true); // sin audio en los tests
@@ -151,5 +153,114 @@ void main() {
       if (a > maxBorde) maxBorde = a;
     }
     expect(maxBorde, lessThanOrEqualTo(8));
+  });
+
+  test('lo bueno se hunde en el agua y luego desaparece; lo malo, al momento', () {
+    final g = juego();
+    final t = ToiletPlayer(hasShield: false)
+      ..game = g
+      ..position = Vector2(100, 500);
+    g.toilet = t;
+    final padre = Component();
+    FallingItem cae(CatchItemType tipo) => FallingItem(type: tipo, speed: 100, skin: '💩')
+      ..game = g
+      ..position = Vector2(100, 458);
+    final caca = cae(CatchItemType.poop);
+    final bomba = cae(CatchItemType.chlorineBomb);
+    padre.addAll([caca, bomba]);
+
+    g.handleItemCaught(caca);
+    expect(g.score, 10, reason: 'puntúa al momento');
+    expect(caca.isSwallowed, isTrue);
+    expect(caca.parent, padre);
+    caca.update(FallingItem.swallowDuration / 2);
+    // Baja hacia el agua (21 px sobre el centro del váter), sin pasarse
+    expect(caca.position.y, inExclusiveRange(458, 479));
+    expect(caca.position.x, 100);
+    caca.update(FallingItem.swallowDuration);
+    expect(caca.parent, isNull);
+
+    g.handleItemCaught(bomba);
+    expect(bomba.isSwallowed, isFalse);
+    expect(bomba.parent, isNull);
+  });
+
+  /// Pinta el váter en un lienzo de 140 con su esquina en (40, 60)
+  Future<ByteData> pintado(ToiletPlayer t) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)..translate(40, 60);
+    t.render(canvas);
+    final img = await recorder.endRecording().toImage(140, 140);
+    return (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  }
+
+  test('el agua queda sobre el hitbox aunque se incline y rebote', () async {
+    final g = juego();
+    final t = ToiletPlayer(hasShield: false)
+      ..game = g
+      ..position = Vector2(100, 500);
+    await t.onLoad();
+
+    /// Centro de los píxeles del color del agua, en coordenadas del váter
+    Future<ui.Offset> agua() async {
+      final datos = await pintado(t);
+      var sx = 0.0, sy = 0.0, n = 0;
+      for (var i = 0; i < datos.lengthInBytes; i += 4) {
+        if ((datos.getUint8(i) - 0x0E).abs() > 10 ||
+            (datos.getUint8(i + 1) - 0x74).abs() > 10 ||
+            (datos.getUint8(i + 2) - 0x90).abs() > 10) {
+          continue;
+        }
+        sx += (i ~/ 4) % 140;
+        sy += (i ~/ 4) ~/ 140;
+        n++;
+      }
+      expect(n, greaterThan(100));
+      return ui.Offset(sx / n - 40, sy / n - 60);
+    }
+
+    // Hitbox: 44 x 20 desde (8, 0), en el váter de 60 x 60
+    const hitbox = ui.Rect.fromLTWH(8, 0, 44, 20);
+    expect(hitbox.contains(await agua()), isTrue, reason: 'quieto');
+    for (final paso in [10.0, -10.0]) {
+      for (var f = 0; f < 30; f++) {
+        t.position.x += paso;
+        t.tickAnimation(1 / 60);
+      }
+      expect(t.tilt.abs(), closeTo(ToiletPlayer.maxTilt, 0.01));
+      t.celebrate(); // y aplastado por el rebote
+      final c = await agua();
+      expect(hitbox.contains(c), isTrue, reason: 'inclinado ($paso) y aplastado: $c');
+    }
+  });
+
+  test('el destello es rojo al hacerse daño y blanco si el escudo para el golpe', () async {
+    final g = juego();
+    final t = ToiletPlayer(hasShield: false)..game = g;
+    await t.onLoad();
+
+    /// Color medio de los píxeles opacos
+    Future<(double, double, double)> media() async {
+      final datos = await pintado(t);
+      var r = 0.0, v = 0.0, b = 0.0, n = 0;
+      for (var i = 0; i < datos.lengthInBytes; i += 4) {
+        if (datos.getUint8(i + 3) < 250) continue;
+        r += datos.getUint8(i);
+        v += datos.getUint8(i + 1);
+        b += datos.getUint8(i + 2);
+        n++;
+      }
+      return (r / n, v / n, b / n);
+    }
+
+    final (rn, vn, bn) = await media();
+    t.hurt();
+    final (rr, _, br) = await media();
+    t.tickAnimation(1); // se le pasa todo
+    t.startHitFlash();
+    final (rb, vb, bb) = await media();
+    expect(rr - br, greaterThan(rn - bn + 60), reason: 'rojizo');
+    expect((rb + vb + bb) / 3, greaterThan((rn + vn + bn) / 3 + 10), reason: 'más claro');
+    expect((rb - bb).abs(), lessThan(15), reason: 'neutro, ni rojizo ni azulado');
   });
 }

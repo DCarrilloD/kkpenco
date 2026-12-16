@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
@@ -7,15 +8,16 @@ import 'package:kkpenco/screens/juanito_mode/flame_games/sprite_rasterizer.dart'
 
 /// Objetos que caen en Caca Catch: se pintan con todas las skins sin
 /// desequilibrar el lienzo, sus partes vivas (mecha, bacteria, llamas de 🔥)
-/// se mueven con el tiempo y sus texturas caben enteras.
+/// se mueven con el tiempo, sus texturas caben enteras y se preparan al
+/// cargar el juego, y la caca dorada es la normal en oro.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(SpriteCache.clear);
 
   const skins = ['💩', '👑', '😎', '🔥', '🌈', '🦄', '👽', '🤖'];
 
-  Future<FallingItem> objeto(CatchItemType tipo, {String skin = '💩'}) async {
-    final o = FallingItem(type: tipo, speed: 100, skin: skin)..position = Vector2(30, 30);
+  Future<FallingItem> objeto(CatchItemType tipo, {String skin = '💩', double? fase}) async {
+    final o = FallingItem(type: tipo, speed: 100, skin: skin, swayPhase: fase)..position = Vector2(30, 30);
     await o.onLoad();
     return o;
   }
@@ -45,15 +47,20 @@ void main() {
   });
 
   test('la mecha, la bacteria y las llamas de 🔥 se mueven con el tiempo', () async {
+    // El balanceo también cambia con el tiempo: con esta fase está igual de
+    // girado en los dos instantes, así que lo que cambie es la parte viva
+    const a1 = 0.31, a2 = 0.36;
+    const fase = pi / 2 - 3 * (a1 + a2) / 2;
+    expect(FallingItem.swayAngle(a2, fase), closeTo(FallingItem.swayAngle(a1, fase), 1e-12));
     for (final (tipo, skin) in [
       (CatchItemType.chlorineBomb, '💩'),
       (CatchItemType.bacteria, '💩'),
       (CatchItemType.poop, '🔥'),
     ]) {
-      final o = await objeto(tipo, skin: skin)..age = 0.31;
+      final o = await objeto(tipo, skin: skin, fase: fase)..age = a1;
       final antes = await pixeles(o);
       expect(await pixeles(o), antes, reason: '$tipo: sin avanzar el tiempo no cambia');
-      o.age += 0.05;
+      o.age = a2;
       expect(await pixeles(o), isNot(antes), reason: '$tipo');
     }
   });
@@ -77,5 +84,38 @@ void main() {
         expect(maxBorde, lessThanOrEqualTo(8), reason: '$tipo, $skin');
       }
     }
+  });
+
+  test('al cargar el juego se preparan las texturas de todos los objetos', () async {
+    await FallingItem.preload('🦄');
+    for (final tipo in CatchItemType.values) {
+      final clave = FallingItem.textureKey(tipo, '🦄');
+      if (clave == null) continue;
+      var pintada = false;
+      await SpriteCache.getOrCreate(clave, 1, 1, (_) => pintada = true);
+      expect(pintada, isFalse, reason: '$tipo ya estaba preparada');
+    }
+  });
+
+  test('la caca dorada es la normal en oro', () async {
+    /// Color medio de los píxeles opacos de la textura
+    Future<(double, double, double)> media(ui.Image img) async {
+      final datos = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      var r = 0.0, g = 0.0, b = 0.0, n = 0;
+      for (var i = 0; i < datos.lengthInBytes; i += 4) {
+        if (datos.getUint8(i + 3) < 250) continue;
+        r += datos.getUint8(i);
+        g += datos.getUint8(i + 1);
+        b += datos.getUint8(i + 2);
+        n++;
+      }
+      return (r / n, g / n, b / n);
+    }
+
+    final (rn, gn, _) = await media((await objeto(CatchItemType.poop)).cachedImage!);
+    final (rd, gd, bd) = await media((await objeto(CatchItemType.goldenPoop)).cachedImage!);
+    expect(gd, greaterThan(gn + 40)); // amarilla, no marrón
+    expect(rd, greaterThan(rn));
+    expect(rd, greaterThan(bd + 80));
   });
 }
