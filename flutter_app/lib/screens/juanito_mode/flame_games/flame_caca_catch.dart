@@ -339,7 +339,7 @@ class ToiletPlayer extends PositionComponent with HasGameReference<CacaCatchFlam
     }
 
     if (cachedToiletImage != null) {
-      canvas.drawImage(cachedToiletImage!, Offset.zero, Paint());
+      SpriteCache.draw(canvas, cachedToiletImage!, Offset.zero);
     } else {
       _drawToiletStatic(canvas, center);
     }

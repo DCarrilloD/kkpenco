@@ -5,15 +5,23 @@ import 'package:flutter/material.dart';
 /// Helper class to convert heavy vector canvas drawings into cached ui.Image textures
 /// This eliminates CPU load during the render loop (60 FPS) and significantly improves battery life.
 class SpriteRasterizer {
+  /// Las texturas se rasterizan a 3x su tamaño lógico, como [EmojiSprites]: a
+  /// 1x, en un móvil de densidad ~3 cada sprite se estiraba al triple y se
+  /// veía borroso. Se pintan con [SpriteCache.draw], que las devuelve a su
+  /// tamaño lógico.
+  static const double rasterScale = 3.0;
+
+  /// [width] y [height] son lógicos: [paintFn] dibuja en esas coordenadas.
   static Future<ui.Image> rasterize(double width, double height, void Function(Canvas canvas) paintFn) async {
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, width, height));
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, width * rasterScale, height * rasterScale));
+    canvas.scale(rasterScale);
 
     // Ejecutar el dibujado vectorial pesado en el lienzo de grabación
     paintFn(canvas);
 
     final picture = recorder.endRecording();
-    final image = await picture.toImage(width.ceil(), height.ceil());
+    final image = await picture.toImage((width * rasterScale).ceil(), (height * rasterScale).ceil());
     // El Picture es un recurso nativo: liberarlo tras rasterizar para no fugarlo
     // en cada llamada (se invoca por cada láser/enemigo/sprite del juego).
     picture.dispose();
@@ -36,6 +44,23 @@ class SpriteCache {
     void Function(Canvas canvas) paintFn,
   ) {
     return _cache.putIfAbsent(key, () => SpriteRasterizer.rasterize(width, height, paintFn));
+  }
+
+  // Filtrado bilineal: en pantallas de densidad distinta de 3 la textura se
+  // reescala, y sin filtrar los bordes salen dentados.
+  static final Paint _paint = Paint()..filterQuality = FilterQuality.low;
+
+  /// Pinta una textura de [getOrCreate] con su esquina superior izquierda en
+  /// [topLeft] y a su tamaño lógico. Si se pasa [paint], conviene que use
+  /// `FilterQuality.low`.
+  static void draw(Canvas canvas, ui.Image image, Offset topLeft, [Paint? paint]) {
+    const scale = SpriteRasterizer.rasterScale;
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Rect.fromLTWH(topLeft.dx, topLeft.dy, image.width / scale, image.height / scale),
+      paint ?? _paint,
+    );
   }
 
   /// Libera todas las texturas; llamar solo al salir del Modo Juanito.
