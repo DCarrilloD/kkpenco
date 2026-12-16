@@ -38,10 +38,10 @@ firebase deploy --only functions            # Cloud Functions (Node 22, us-centr
 **Nunca** `firebase deploy` sin `--only`.
 
 ### Despliegue pendiente de las fases 1-7 (en este orden)
-Al cerrar la Fase 7 **nada del plan está desplegado**: en producción siguen las reglas anteriores a las fases y solo cinco funciones (`deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated` y `onEventCreated`).
-1. Consola → Authentication → Settings: pasar a **Identity Platform**. Sin esto, falla el deploy de `checkWhitelist` (es una *blocking function*).
-2. `firebase deploy --only functions`: crea `restoreBackup`, `closeExpiredDuels`, `migratePrivacy` y `checkWhitelist`, y actualiza las demás.
-3. `firebase deploy --only firestore:rules`. Tiene que ir antes del APK nuevo: con las reglas viejas no se puede escribir `users/{uid}/private`, así que el registro fallaría y dejaría una cuenta de Auth sin documento.
+Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicieron los pasos 2 y 3, salvo `checkWhitelist`, porque el proyecto seguía en Firebase Auth sin Identity Platform. En producción están ahora las reglas de las fases y ocho funciones: `deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`, `onEventCreated`, `restoreBackup`, `closeExpiredDuels` y `migratePrivacy`. Mientras falte `checkWhitelist`, los registros no se filtran por la lista blanca: la app nueva no la comprueba y las reglas ya no dejan leerla a los clientes.
+1. ⏳ Consola → Authentication → Settings: pasar a **Identity Platform**. Sin esto, falla el deploy de `checkWhitelist` (es una *blocking function*). Después, `firebase deploy --only functions:checkWhitelist`.
+2. ✅ (2026-12-16, salvo `checkWhitelist`) `firebase deploy --only functions`: crea `restoreBackup`, `closeExpiredDuels`, `migratePrivacy` y `checkWhitelist`, y actualiza las demás. El primer deploy activó la API de Cloud Scheduler, que necesita `closeExpiredDuels`.
+3. ✅ (2026-12-16) `firebase deploy --only firestore:rules`. Tiene que ir antes del APK nuevo: con las reglas viejas no se puede escribir `users/{uid}/private`, así que el registro fallaría y dejaría una cuenta de Auth sin documento.
 4. Publicar el APK nuevo. Va después de las Functions porque restaurar una copia llama a `restoreBackup`.
 5. Panel de admin → «Migrar datos privados». Volver a lanzarlo cuando todos hayan actualizado la app.
 6. **App Check**: registrar Play Integrity (con la SHA-256) en la app `com.kkpenco.app` y **no** exigirlo hasta que las métricas muestren tokens verificados desde el APK real: con un APK instalado a mano, Play Integrity puede fallar.

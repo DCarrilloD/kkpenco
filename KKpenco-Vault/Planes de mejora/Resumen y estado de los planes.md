@@ -5,7 +5,7 @@ aliases: [Planes de mejora, Estado de los planes]
 # 📋 Planes de mejora: resumen y estado
 
 > [!info] Plan vigente
-> Después de traer estos planes se hizo un plan nuevo, [[Plan de desarrollo (propuesto 2026-12-10)]]. Sus fases 0-7 ya están mergeadas en `main`, aunque sin desplegar, y cubrieron también la whitelist (2.3) y casi todos los hallazgos de [[Pendientes, riesgos y hallazgos]]. La Fase 8 dejó Claude Code Game Studios como un taller de minijuegos aparte, en `PROYECTOS/KKpenco-GameStudio`. Lo que sigue abierto de esta carpeta son las pruebas en un dispositivo real y la alerta de presupuesto.
+> Después de traer estos planes se hizo un plan nuevo, [[Plan de desarrollo (propuesto 2026-12-10)]]. Sus fases 0-7 ya están mergeadas en `main` y desplegadas en parte (reglas y Functions el 2026-12-16, salvo `checkWhitelist`), y cubrieron también la whitelist (2.3) y casi todos los hallazgos de [[Pendientes, riesgos y hallazgos]]. La Fase 8 dejó Claude Code Game Studios como un taller de minijuegos aparte, en `PROYECTOS/KKpenco-GameStudio`. Lo que sigue abierto de esta carpeta son las pruebas en un dispositivo real y la alerta de presupuesto.
 
 El **2026-12-10** se trajeron aquí los cuatro planes que había en la raíz del proyecto. Se revisaron **ítem por ítem contra el código**, y **se descartó todo lo que ya está hecho**. En esta carpeta solo queda lo pendiente.
 
