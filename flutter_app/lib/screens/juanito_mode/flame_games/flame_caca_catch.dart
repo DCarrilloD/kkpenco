@@ -6,7 +6,8 @@ import 'package:flame/game.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../shared_game_components.dart' show GameAudio, FloatingTextComponent;
+import '../game_palette.dart';
+import '../shared_game_components.dart' show GameAudio, FloatingTextComponent, PoopSkinDrawer;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -68,6 +69,9 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
     lives = hasExtraLife ? 4 : 3;
     if (activeBuffCategory == AchievementCategory.games) lives++;
     onLivesChanged(lives);
+
+    // Texturas de los objetos que caen, listas antes del primero
+    await FallingItem.preload(equippedSkin);
 
     // Fondo
     add(BackgroundComponent());
@@ -415,10 +419,55 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
   
   double age = 0; // Para animaciones
 
+  // Textura del objeto, compartida por tipo (y por skin en la caca)
+  ui.Image? cachedImage;
+
+  // Fase del balanceo al caer: distinta en cada objeto para que no se mezan
+  // todos a la vez
+  final double _swayPhase = _rng.nextDouble() * 2 * pi;
+  static final Random _rng = Random();
+
+  static const double textureSize = 48;
+  static const double poopSize = 24;
+
   FallingItem({required this.type, required this.speed, required this.skin}) {
     size = Vector2(30, 30);
     anchor = Anchor.center;
     add(CircleHitbox(radius: 12, position: Vector2(3, 3)));
+  }
+
+  /// Clave de la textura de [type]: la caca, una por skin; la bacteria no
+  /// tiene, porque ondula y se pinta en cada frame
+  static String? textureKey(CatchItemType type, String skin) => switch (type) {
+        CatchItemType.poop => 'catch_poop|$skin',
+        CatchItemType.goldenPoop => 'catch_golden',
+        CatchItemType.paper => 'catch_paper',
+        CatchItemType.soap => 'catch_soap',
+        CatchItemType.soda => 'catch_soda',
+        CatchItemType.chlorineBomb => 'catch_bomb',
+        CatchItemType.bacteria => null,
+      };
+
+  static Future<ui.Image?> _texture(CatchItemType type, String skin) async {
+    final key = textureKey(type, skin);
+    if (key == null) return null;
+    return SpriteCache.getOrCreate(key, textureSize, textureSize, (canvas) {
+      canvas.translate(textureSize / 2, textureSize / 2);
+      _paintStatic(canvas, type, skin);
+    });
+  }
+
+  /// Prepara las texturas de todos los objetos; el juego lo llama al cargar
+  /// para que el primero de cada tipo no aparezca un frame tarde
+  static Future<void> preload(String skin) async {
+    for (final type in CatchItemType.values) {
+      await _texture(type, skin);
+    }
+  }
+
+  @override
+  Future<void> onLoad() async {
+    cachedImage = await _texture(type, skin);
   }
 
   @override
@@ -464,102 +513,190 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
     }
   }
 
+  // --- Pintado, con el estilo de las portadas (ver GamePalette) ---
+  // Paints y Paths fijos (REN-4: antes cada objeto creaba Paints, degradados
+  // y un desenfoque en cada frame)
+  static Paint _fill(Color c) => Paint()..color = c;
+  static Paint _stroke(Color c, double w) => Paint()
+    ..color = c
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = w
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+
+  static final Paint _outline = _stroke(GamePalette.itemOutline, 1.8);
+  static final Paint _bacteriaPaint = _fill(GamePalette.bacteria);
+  static final Paint _bacteriaShadePaint = _fill(GamePalette.bacteriaShade);
+  static final Paint _bacteriaOutlinePaint = _stroke(GamePalette.bacteriaOutline, 1.8);
+  static final Paint _bacteriaThinPaint = _stroke(GamePalette.bacteriaOutline, 1.2);
+  static final Paint _eyeWhitePaint = _fill(Colors.white);
+  static final Paint _pupilPaint = _fill(GamePalette.eye);
+  static final Paint _goldGlowPaint = _fill(GamePalette.goldGlow);
+  static final Paint _twinklePaint = _fill(Colors.white);
+  static final Paint _sparkPaint = _fill(GamePalette.spark);
+  static final Paint _sparkCorePaint = _fill(Colors.white);
+  static final Path _bacteriaPath = Path();
+
+  // Punta de la mecha en la textura de la bomba
+  static const Offset _fuseTip = Offset(4, -20);
+
   @override
   void render(Canvas canvas) {
-    final center = Offset(size.x / 2, size.y / 2);
-    
+    canvas.save();
+    canvas.translate(size.x / 2, size.y / 2);
     if (type == CatchItemType.bacteria) {
-      _drawBacteriaVector(canvas, center, 24);
-    } else if (type == CatchItemType.soap) {
-      _drawSoapVector(canvas, center, 22);
-    } else if (type == CatchItemType.soda) {
-      _drawSodaVector(canvas, center, 22);
-    } else if (type == CatchItemType.chlorineBomb) {
-      _drawBombVector(canvas, center, 24);
+      _drawBacteria(canvas, age);
     } else {
-      String icon = '💩';
-      if (type == CatchItemType.paper) icon = '🧻';
-      if (type == CatchItemType.goldenPoop) icon = '✨';
-      if (type == CatchItemType.poop) icon = skin;
-
+      canvas.rotate(sin(age * 3 + _swayPhase) * 0.22);
       if (type == CatchItemType.goldenPoop) {
-        canvas.drawCircle(center, 16, Paint()..color = Colors.amber.withAlpha(80)..maskFilter = const MaskFilter.blur(BlurStyle.solid, 8));
+        canvas.drawCircle(Offset.zero, 15 + 1.5 * sin(age * 6), _goldGlowPaint);
       }
+      if (type == CatchItemType.poop) {
+        PoopSkinDrawer.drawBackEffects(canvas, Offset.zero, poopSize, skin: skin, time: age);
+      }
+      final img = cachedImage;
+      if (img != null) {
+        SpriteCache.draw(canvas, img, const Offset(-textureSize / 2, -textureSize / 2));
+      }
+      if (type == CatchItemType.poop) {
+        PoopSkinDrawer.drawFrontEffects(canvas, Offset.zero, poopSize, skin: skin, time: age);
+      } else if (type == CatchItemType.goldenPoop) {
+        final double glint = sin(age * 5 + _swayPhase).abs();
+        PoopSkinDrawer.drawSparkle(canvas, const Offset(9, -10), 2 + 3 * glint, _twinklePaint);
+      } else if (type == CatchItemType.chlorineBomb) {
+        // La mecha chisporrotea
+        final double flicker = sin(age * 30).abs();
+        PoopSkinDrawer.drawSparkle(canvas, _fuseTip, 3 + 2 * flicker, _sparkPaint);
+        canvas.drawCircle(_fuseTip, 1.2, _sparkCorePaint);
+      }
+    }
+    canvas.restore();
+  }
 
-      // Textura de emoji cacheada: nada de TextPainter por ítem y por frame
-      EmojiSprites.draw(canvas, icon, 26, center);
+  /// La parte fija de cada objeto, centrada en el origen
+  static void _paintStatic(Canvas c, CatchItemType type, String skin) {
+    switch (type) {
+      case CatchItemType.poop:
+        PoopSkinDrawer.drawPoop(c, Offset.zero, poopSize, skin: skin, withEffects: false);
+      case CatchItemType.goldenPoop:
+        PoopSkinDrawer.drawPoop(c, Offset.zero, poopSize, skin: '💩', customColor: GamePalette.gold, withEffects: false);
+      case CatchItemType.paper:
+        _paintPaper(c);
+      case CatchItemType.soap:
+        _paintSoap(c);
+      case CatchItemType.soda:
+        _paintSoda(c);
+      case CatchItemType.chlorineBomb:
+        _paintBomb(c);
+      case CatchItemType.bacteria:
+        break;
     }
   }
 
-  void _drawBacteriaVector(Canvas canvas, Offset center, double s) {
-    final double half = s / 2;
-    final paint = Paint()
-      ..shader = ui.Gradient.radial(
-        Offset(center.dx - 3, center.dy - 3), half,
-        [Colors.purpleAccent[200]!, Colors.purple[800]!],
-      );
-    
-    final path = Path();
+  // Rollo de papel de pie, con el canuto de cartón y una tira que cuelga
+  static void _paintPaper(Canvas c) {
+    final body = RRect.fromRectAndRadius(const Rect.fromLTRB(-10, -7, 10, 10), const Radius.circular(3));
+    c.drawRRect(body, _fill(GamePalette.paperShade));
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-10, -7, 5, 10), const Radius.circular(3)), _fill(GamePalette.paper));
+    c.drawRRect(body, _outline);
+    final sheet = Path()
+      ..moveTo(3, 3)
+      ..lineTo(10, 3)
+      ..lineTo(12, 15)
+      ..lineTo(5, 13.5)
+      ..close();
+    c.drawPath(sheet, _fill(GamePalette.paper));
+    c.drawLine(const Offset(4.2, 8.5), const Offset(11, 9.2), _stroke(GamePalette.paperShade, 1.2));
+    c.drawPath(sheet, _outline);
+    const top = Rect.fromLTRB(-10, -11, 10, -3);
+    c.drawOval(top, _fill(GamePalette.paper));
+    c.drawOval(top, _outline);
+    c.drawOval(Rect.fromCenter(center: const Offset(0, -7), width: 8, height: 3.6), _fill(GamePalette.paperCore));
+    c.drawOval(Rect.fromCenter(center: const Offset(0, -7), width: 4.4, height: 1.8), _fill(GamePalette.paperCoreHole));
+  }
+
+  // Pastilla de jabón con brillo y dos burbujas
+  static void _paintSoap(Canvas c) {
+    final bar = RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(0, 2), width: 26, height: 15), const Radius.circular(6));
+    c.drawRRect(bar, _fill(GamePalette.soapShade));
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-13, -5.5, 12, 6.5), const Radius.circular(6)), _fill(GamePalette.soap));
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-9, -3, 3, -0.6), const Radius.circular(1.2)), _fill(GamePalette.highlight));
+    c.drawRRect(bar, _outline);
+    final bubble = _fill(const Color(0x99FFFFFF));
+    final bubbleEdge = _stroke(GamePalette.soapShade, 1.2);
+    for (final (o, r) in [(const Offset(9, -10), 3.2), (const Offset(14, -15), 2.0)]) {
+      c.drawCircle(o, r, bubble);
+      c.drawCircle(o, r, bubbleEdge);
+    }
+  }
+
+  // Lata de refresco con un rayo
+  static void _paintSoda(Canvas c) {
+    final can = RRect.fromRectAndRadius(const Rect.fromLTRB(-8, -12, 8, 12), const Radius.circular(3));
+    c.drawRRect(can, _fill(GamePalette.sodaShade));
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-8, -12, 3, 12), const Radius.circular(3)), _fill(GamePalette.soda));
+    c.drawRect(const Rect.fromLTRB(-5.5, -8, -3.8, 8), _fill(const Color(0x88FFFFFF)));
+    c.drawRRect(can, _outline);
+    final bolt = Path()
+      ..moveTo(2, -8)
+      ..lineTo(-4, 1)
+      ..lineTo(0, 1)
+      ..lineTo(-2, 8)
+      ..lineTo(4, -1)
+      ..lineTo(0.5, -1)
+      ..close();
+    c.drawPath(bolt, _fill(GamePalette.bolt));
+    c.drawPath(bolt, _stroke(GamePalette.itemOutline, 1.1));
+    for (final y in [-12.0, 12.0]) {
+      final rim = Rect.fromCenter(center: Offset(0, y), width: 16, height: 4.5);
+      c.drawOval(rim, _fill(GamePalette.metal));
+      c.drawOval(rim, _stroke(GamePalette.itemOutline, 1.4));
+    }
+  }
+
+  // Bomba de cloro: bola con brillo, boquilla y mecha (la chispa va en vivo)
+  static void _paintBomb(Canvas c) {
+    c.drawCircle(const Offset(0, 2), 11, _fill(GamePalette.bombShade));
+    c.drawCircle(const Offset(-1.5, 0.5), 9.3, _fill(GamePalette.bomb));
+    c.drawOval(Rect.fromCenter(center: const Offset(-4.5, -3), width: 4.5, height: 3), _fill(GamePalette.highlight));
+    c.drawCircle(const Offset(0, 2), 11, _stroke(GamePalette.itemOutline, 2));
+    final cap = RRect.fromRectAndRadius(const Rect.fromLTRB(-3.5, -12, 3.5, -8), const Radius.circular(1));
+    c.drawRRect(cap, _fill(GamePalette.metal));
+    c.drawRRect(cap, _stroke(GamePalette.itemOutline, 1.4));
+    final fuse = Path()
+      ..moveTo(0, -12)
+      ..quadraticBezierTo(6, -15, _fuseTip.dx, _fuseTip.dy);
+    c.drawPath(fuse, _stroke(GamePalette.fuse, 2.2));
+  }
+
+  // Bacteria: cuerpo con pinchos que ondulan, ojos enfadados y boca torcida
+  static void _drawBacteria(Canvas c, double age) {
+    const double half = 12;
     const int points = 10;
-    const double angleStep = (2 * pi) / points;
-    
+    _bacteriaPath.reset();
     for (int i = 0; i < points; i++) {
-      double angle = i * angleStep;
-      double wave = sin(age * 10.0 + i) * 3.0; // Animación basada en dt (age)
-      double r = half + (i % 2 == 0 ? 5.0 + wave : -2.0);
-      double px = center.dx + cos(angle) * r;
-      double py = center.dy + sin(angle) * r;
+      final double angle = i * 2 * pi / points;
+      final double wave = sin(age * 10.0 + i) * 2.5;
+      final double r = half + (i.isEven ? 4.0 + wave : -1.5);
+      final double px = cos(angle) * r;
+      final double py = sin(angle) * r;
       if (i == 0) {
-        path.moveTo(px, py);
+        _bacteriaPath.moveTo(px, py);
       } else {
-        path.lineTo(px, py);
+        _bacteriaPath.lineTo(px, py);
       }
     }
-    path.close();
-    canvas.drawPath(path, paint);
-    
-    final eyePaint = Paint()..color = Colors.redAccent;
-    final pupilPaint = Paint()..color = Colors.white;
-    final leftEye = Offset(center.dx - half * 0.3, center.dy - half * 0.1);
-    final rightEye = Offset(center.dx + half * 0.3, center.dy - half * 0.1);
-    
-    canvas.drawCircle(leftEye, 4.5, eyePaint);
-    canvas.drawCircle(leftEye - const Offset(1, 1), 1.5, pupilPaint);
-    canvas.drawCircle(rightEye, 4.5, eyePaint);
-    canvas.drawCircle(rightEye - const Offset(1, 1), 1.5, pupilPaint);
-    
-    final eyebrow = Paint()..color = Colors.black..strokeWidth = 2.0..style = PaintingStyle.stroke;
-    canvas.drawLine(Offset(center.dx - half * 0.5, center.dy - half * 0.4), Offset(center.dx - half * 0.1, center.dy - half * 0.2), eyebrow);
-    canvas.drawLine(Offset(center.dx + half * 0.5, center.dy - half * 0.4), Offset(center.dx + half * 0.1, center.dy - half * 0.2), eyebrow);
-  }
-
-  void _drawSoapVector(Canvas canvas, Offset center, double s) {
-    final soapRect = Rect.fromCenter(center: center, width: s * 1.2, height: s * 0.7);
-    final soapPaint = Paint()..shader = ui.Gradient.linear(Offset(soapRect.left, soapRect.top), Offset(soapRect.right, soapRect.bottom), [Colors.lightBlue[300]!, Colors.blue[600]!]);
-    canvas.drawRRect(RRect.fromRectAndRadius(soapRect, const Radius.circular(8)), soapPaint);
-    final shinePath = Path()..moveTo(soapRect.left + 5, soapRect.top + 3)..lineTo(soapRect.right - 10, soapRect.top + 3)..lineTo(soapRect.right - 20, soapRect.top + 7)..lineTo(soapRect.left + 5, soapRect.top + 7)..close();
-    canvas.drawPath(shinePath, Paint()..color = Colors.white.withAlpha(100));
-  }
-
-  void _drawSodaVector(Canvas canvas, Offset center, double s) {
-    final double half = s / 2;
-    final canRect = Rect.fromCenter(center: center, width: s * 0.7, height: s * 1.2);
-    final paint = Paint()..shader = ui.Gradient.linear(Offset(center.dx - half, center.dy - half), Offset(center.dx + half, center.dy + half), [Colors.cyanAccent, Colors.teal[600]!]);
-    canvas.drawRRect(RRect.fromRectAndRadius(canRect, const Radius.circular(4)), paint);
-    final metalPaint = Paint()..color = Colors.grey[400]!;
-    canvas.drawOval(Rect.fromCenter(center: Offset(center.dx, canRect.top), width: s * 0.7, height: 4), metalPaint);
-    canvas.drawOval(Rect.fromCenter(center: Offset(center.dx, canRect.bottom), width: s * 0.7, height: 4), metalPaint);
-    final lPath = Path()..moveTo(center.dx + 2, center.dy - 10)..lineTo(center.dx - 6, center.dy + 1)..lineTo(center.dx - 1, center.dy + 1)..lineTo(center.dx - 3, center.dy + 10)..lineTo(center.dx + 5, center.dy - 1)..lineTo(center.dx, center.dy - 1)..close();
-    canvas.drawPath(lPath, Paint()..color = Colors.yellowAccent);
-  }
-
-  void _drawBombVector(Canvas canvas, Offset center, double s) {
-    final double half = s / 2;
-    final paint = Paint()..shader = ui.Gradient.radial(Offset(center.dx - 4, center.dy - 4), half * 1.1, [Colors.grey[800]!, Colors.black]);
-    canvas.drawCircle(center, half, paint);
-    canvas.drawRect(Rect.fromLTWH(center.dx - 3, center.dy - half - 4, 6, 4), Paint()..color = Colors.grey[500]!);
-    final wickPath = Path()..moveTo(center.dx, center.dy - half - 4)..quadraticBezierTo(center.dx + 8, center.dy - half - 10, center.dx + 5, center.dy - half - 16);
-    canvas.drawPath(wickPath, Paint()..color = Colors.brown[400]!..strokeWidth = 2.0..style = PaintingStyle.stroke);
+    _bacteriaPath.close();
+    c.drawPath(_bacteriaPath, _bacteriaShadePaint);
+    c.drawCircle(const Offset(-1.5, -1.5), half * 0.82, _bacteriaPaint);
+    c.drawPath(_bacteriaPath, _bacteriaOutlinePaint);
+    for (final side in const [-1.0, 1.0]) {
+      final eye = Offset(4.2 * side, -1.5);
+      c.drawCircle(eye, 3.6, _eyeWhitePaint);
+      c.drawCircle(eye, 3.6, _bacteriaThinPaint);
+      c.drawCircle(eye + Offset(-0.6 * side, 0.8), 1.7, _pupilPaint);
+      c.drawLine(Offset(7.5 * side, -7), Offset(2 * side, -4.6), _bacteriaOutlinePaint);
+    }
+    c.drawArc(Rect.fromCenter(center: const Offset(0, 6.5), width: 7, height: 4.5), pi * 1.15, pi * 0.7, false, _bacteriaThinPaint);
   }
 }
-
