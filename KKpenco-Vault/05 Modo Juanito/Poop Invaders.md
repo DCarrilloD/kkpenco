@@ -10,8 +10,10 @@ aliases: [PoopInvadersFlameGame]
 
 ## Mecánicas
 - **Oleadas:** las columnas y filas crecen con la oleada; la velocidad lateral es `40 + 3.5 × oleada`. Desde la oleada 2, la primera fila es de enemigos `fast`. Hay oleadas de `alien` o de `bacteria` y apariciones de **OVNIs**. Entre oleadas hay una pausa de 1,4 s.
-- **Jefes:** de tipo `fire`, `electric` o `acid` (rotan), con vida `26 + 8 × nº de jefe`. El bonus de la categoría Social la reduce un 15 %. Al final está el **Virus Supremo**.
-- **Power-ups** que caen (`PowerupItem`), **partículas** (`GameParticleComponent`) y textos flotantes con "wobble".
+- **Jefes:** llegan por tiempo de partida (30, 75, 135, 210, 295… s). De tipo `fire`, `electric` o `acid` (rotan), con vida `26 + 8 × nº de jefe`. El bonus de la categoría Social la reduce un 15 %.
+- **Virus Supremo** (`bossType: 'virus'`): es el **4.º jefe**, a los 210 s; después siguen los normales. Esfera magenta erizada con corona, 80 de vida, flota arriba y abajo y usa por turnos el ataque de cada jefe (meteorito, rayo en zigzag, ácido) cada 1,8 s; tres núcleos en órbita anuncian el siguiente. Al vencerlo da 2000 puntos, 60 K$, 2 power-ups y el logro `invaders_champion` (callback `onVirusDefeated`).
+- **Disparo** automático cada 0,30 s (0,15 s con disparo rápido).
+- **Power-ups** que caen (`PowerupItem`) en una caja oscura de borde de color que se balancea y late, para no confundirlos con los disparos enemigos (bolas que caen rectas). También **partículas** (`GameParticleComponent`) y textos flotantes con "wobble".
 - **Escudo inicial** solo con el pasivo **Seguro de Vida**. El Escudo Burbuja de un solo uso no se aplica en este juego.
 - Bonus de Estadísticas: la nave se mueve ×1.25. Bonus de Ubicaciones: modifica los láseres enemigos.
 
