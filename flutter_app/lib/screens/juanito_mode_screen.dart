@@ -895,6 +895,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
                 title: 'Caca Catch 🪠',
                 description: 'Atrapa las cacas y rollos con el inodoro. Evita las bacterias.',
                 highScore: _highScoreCacaCatch,
+                coverAsset: 'assets/games/caca_catch.jpg',
                 icon: Icons.umbrella_rounded,
                 color: Colors.brown,
                 onPlay: () => _selectGame(ActiveGame.cacaCatch),
@@ -903,6 +904,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
                 title: 'Flappy Poop 🪶',
                 description: 'Esquiva las tuberías dando toques en la pantalla.',
                 highScore: _highScoreFlappyPoop,
+                coverAsset: 'assets/games/flappy_poop.jpg',
                 icon: Icons.flight_takeoff_rounded,
                 color: Colors.deepPurpleAccent,
                 onPlay: () => _selectGame(ActiveGame.flappyPoop),
@@ -911,6 +913,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
                 title: 'Toilet Jump 🦘',
                 description: 'Rebota por plataformas y sube hasta las nubes.',
                 highScore: _highScoreToiletJump,
+                coverAsset: 'assets/games/toilet_jump.jpg',
                 icon: Icons.upgrade_rounded,
                 color: Colors.orangeAccent,
                 onPlay: () => _selectGame(ActiveGame.toiletJump),
@@ -919,6 +922,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
                 title: 'Poop Invaders 👾',
                 description: 'Destruye bacterias espaciales disparando chorros de agua.',
                 highScore: _highScorePoopInvaders,
+                coverAsset: 'assets/games/poop_invaders.jpg',
                 icon: Icons.space_dashboard_rounded,
                 color: Colors.greenAccent,
                 onPlay: () => _selectGame(ActiveGame.poopInvaders),
@@ -934,6 +938,7 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     required String title,
     required String description,
     required int highScore,
+    required String coverAsset,
     required IconData icon,
     required Color color,
     required VoidCallback onPlay,
@@ -949,10 +954,21 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
         padding: const EdgeInsets.all(16.0),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor: color.withAlpha(30),
-              child: Icon(icon, color: color, size: 24),
+            // Portada del juego; si no carga, el icono de antes
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.asset(
+                coverAsset,
+                width: 56,
+                height: 56,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (context, error, stackTrace) => CircleAvatar(
+                  radius: 28,
+                  backgroundColor: color.withAlpha(30),
+                  child: Icon(icon, color: color, size: 24),
+                ),
+              ),
             ),
             const SizedBox(width: 16),
             Expanded(

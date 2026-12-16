@@ -250,8 +250,11 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
   @override
   Future<void> onLoad() async {
     // Textura compartida por skin entre partidas; se libera al salir del modo
-    cachedPoopImage = await SpriteCache.getOrCreate('flappy_player|$skin', 32, 32, (canvas) {
-      PoopSkinDrawer.drawPoop(canvas, const Offset(16, 16), 32.0, skin: skin);
+    // Lienzo de 64: con corona, cuerno o llamas la caca ocupa hasta ±28 desde
+    // el centro (las chispas de 🔥, según el instante), y en uno de 32 salía
+    // recortada
+    cachedPoopImage = await SpriteCache.getOrCreate('flappy_player|$skin', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 32.0, skin: skin);
     });
   }
 
@@ -289,7 +292,6 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
   // Paints fijos compartidos (REN-4: antes se creaban en cada frame)
   static final Paint _shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(70)..style = PaintingStyle.fill;
   static final Paint _shieldBorderPaint = Paint()..color = Colors.blueAccent..style = PaintingStyle.stroke..strokeWidth = 2;
-  static final Paint _imagePaint = Paint();
 
   @override
   void render(Canvas canvas) {
@@ -300,7 +302,7 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
     }
 
     if (cachedPoopImage != null) {
-      canvas.drawImage(cachedPoopImage!, Offset(size.x / 2 - 16, size.y / 2 - 16), _imagePaint);
+      SpriteCache.draw(canvas, cachedPoopImage!, Offset(size.x / 2 - 32, size.y / 2 - 32));
     } else {
       PoopSkinDrawer.drawPoop(canvas, Offset(size.x / 2, size.y / 2), 32.0, skin: skin);
     }

@@ -460,7 +460,6 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     ..color = Colors.cyanAccent
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3.0;
-  static final Paint _imagePaint = Paint();
   // Degradado de las llamas en una altura unidad: se escala con el lienzo a
   // la altura de cada frame, en vez de crear un ui.Gradient por frame
   static final Paint _flamePaint = Paint()
@@ -495,7 +494,7 @@ class PlayerShip extends PositionComponent with HasGameReference<PoopInvadersFla
     _drawAnimatedFlames(canvas, center, 60);
 
     if (cachedShipImage != null) {
-      canvas.drawImage(cachedShipImage!, Offset(center.dx - 50, center.dy - 50), _imagePaint);
+      SpriteCache.draw(canvas, cachedShipImage!, Offset(center.dx - 50, center.dy - 50));
     }
 
     canvas.restore();
@@ -639,12 +638,10 @@ class LaserComponent extends PositionComponent with HasGameReference<PoopInvader
     }
   }
 
-  static final Paint _imagePaint = Paint(); // REN-4
-
   @override
   void render(Canvas canvas) {
     if (cachedLaserImage != null) {
-      canvas.drawImage(cachedLaserImage!, Offset(-size.x, -size.y), _imagePaint);
+      SpriteCache.draw(canvas, cachedLaserImage!, Offset(-size.x, -size.y));
     } else {
       _renderLaser(canvas, Offset(size.x / 2, size.y / 2));
     }
@@ -862,8 +859,10 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   }
 
   // REN-4: Paints y valores aleatorios fuera del render
-  static final Paint _bodyPaint = Paint();
+  // FilterQuality.low: pintan la textura 3x reescalada (ver SpriteCache.draw)
+  static final Paint _bodyPaint = Paint()..filterQuality = FilterQuality.low;
   static final Paint _flashPaint = Paint()
+    ..filterQuality = FilterQuality.low
     ..colorFilter = const ColorFilter.mode(Colors.white, BlendMode.srcATop);
   static final Paint _sparkPaint = Paint()..color = Colors.cyanAccent..strokeWidth = 2.0..style = PaintingStyle.stroke;
   static final Paint _bubblePaint = Paint()..color = (Colors.greenAccent[400] ?? Colors.greenAccent).withAlpha(160);
@@ -930,7 +929,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
 
     if (img != null) {
       // Dibuja la imagen cacheada de 2x tamaño centrada en la posición del componente
-      canvas.drawImage(img, Offset(-size.x / 2, -size.y / 2), hitFlashTimer > 0 ? _flashPaint : _bodyPaint);
+      SpriteCache.draw(canvas, img, Offset(-size.x / 2, -size.y / 2), hitFlashTimer > 0 ? _flashPaint : _bodyPaint);
     }
 
     // 3. Barra de vida del Boss (se dibuja encima del cuerpo)

@@ -59,8 +59,9 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
     super.onLoad();
 
     // Textura compartida entre partidas; se libera al salir del Modo Juanito
-    cachedBacteriaImage = await SpriteCache.getOrCreate('jump_bacteria', 30, 30, (canvas) {
-      const center = Offset(15, 15);
+    // Lienzo de 36 (30 + 3 por lado): las puntas llegan a 17 del centro
+    cachedBacteriaImage = await SpriteCache.getOrCreate('jump_bacteria', 36, 36, (canvas) {
+      const center = Offset(18, 18);
       const half = 15.0;
       final paint = Paint()
         ..shader = ui.Gradient.radial(Offset(center.dx - 3, center.dy - 3), half, [Colors.purpleAccent[200]!, Colors.purple[800]!]);
@@ -338,8 +339,11 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
   @override
   Future<void> onLoad() async {
     // Textura compartida por skin entre partidas; se libera al salir del modo
-    cachedPoopImage = await SpriteCache.getOrCreate('jump_player|$skin', 32, 32, (canvas) {
-      PoopSkinDrawer.drawPoop(canvas, const Offset(16, 16), 30.0, skin: skin);
+    // Lienzo de 64: con corona, cuerno o llamas la caca ocupa hasta ±27 desde
+    // el centro (las chispas de 🔥, según el instante), y en uno de 32 salía
+    // recortada
+    cachedPoopImage = await SpriteCache.getOrCreate('jump_player|$skin', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 30.0, skin: skin);
     });
   }
 
@@ -425,7 +429,7 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
     }
 
     if (cachedPoopImage != null) {
-      canvas.drawImage(cachedPoopImage!, const Offset(-16, -16), Paint());
+      SpriteCache.draw(canvas, cachedPoopImage!, const Offset(-32, -32));
     } else {
       PoopSkinDrawer.drawPoop(canvas, Offset.zero, 30.0, skin: skin);
     }
@@ -626,7 +630,7 @@ class BacteriaEnemy extends PositionComponent with HasGameReference<ToiletJumpFl
     if (isDead) return;
     
     if (game.cachedBacteriaImage != null) {
-      canvas.drawImage(game.cachedBacteriaImage!, Offset.zero, Paint());
+      SpriteCache.draw(canvas, game.cachedBacteriaImage!, const Offset(-3, -3));
     } else {
       // Fallback vectorial
       final center = Offset(size.x / 2, size.y / 2);
