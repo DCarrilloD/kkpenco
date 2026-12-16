@@ -45,6 +45,7 @@ Cada entidad es un `PositionComponent` con `HasGameReference<XGame>` y `Collisio
 | 4.4 | Fondos y tuberías redibujados enteros en cada frame | `ui.Picture` por nivel o fiebre; el shader de `ParallaxSky` cada 40 px; shaders `static final` en `PipePair` |
 | 4.5 | Vibración en **cada** disparo automático | Solo en impactos y eventos importantes |
 | 4.6 | Texturas sin `dispose` | Limpieza centralizada con `SpriteCache.clear` |
+| — | Los `Picture` de los fondos esperaban al recolector tras cada partida: `GameWidget` no avisa a los componentes al soltar el juego | `FlameGameHost` llama a `FlameGame.dispose()` con el juego anterior al reiniciar (al acabar el frame) y con el último al salir, así que les llega `onRemove` (`test/flame_game_host_test.dart`) |
 | 4.8 | Animaciones con `DateTime.now()` en el render | Tiempo acumulado con `dt` |
 | — | `FloatingTextComponent` maquetaba el texto en cada frame | Se rasteriza una vez y se desvanece con alpha (`wobble:` para Invaders) |
 | REN-4 (Fase 6) | `Random()` y `Paint` nuevos por enemigo, láser, partícula y frame en Flappy e Invaders | Un `Random` por juego, `Paint` estáticos o creados una vez, valores fijos precalculados con la misma semilla, y degradados y `Path` reutilizados (`9541a04`) |

@@ -13,7 +13,7 @@ aliases: [PoopInvadersFlameGame]
 - **Jefes:** llegan por tiempo de partida (30, 75, 135, 210, 295… s). De tipo `fire`, `electric` o `acid` (rotan), con vida `26 + 8 × nº de jefe`. El bonus de la categoría Social la reduce un 15 %.
 - **Virus Supremo** (`bossType: 'virus'`): es el **4.º jefe**, a los 210 s; después siguen los normales. Esfera magenta erizada con corona, 80 de vida, flota arriba y abajo y usa por turnos el ataque de cada jefe (meteorito, rayo en zigzag, ácido) cada 1,8 s; tres núcleos en órbita anuncian el siguiente. Al vencerlo da 2000 puntos, 60 K$, 2 power-ups y el logro `invaders_champion` (callback `onVirusDefeated`).
 - **Disparo** automático cada 0,30 s (0,15 s con disparo rápido).
-- **Power-ups** que caen (`PowerupItem`) en una caja oscura de borde de color que se balancea y late, para no confundirlos con los disparos enemigos (bolas que caen rectas). También **partículas** (`GameParticleComponent`) y textos flotantes con "wobble".
+- **Power-ups** que caen (`PowerupItem`) en una caja oscura de borde de color que se balancea y late, para no confundirlos con los disparos enemigos (bolas que caen rectas). Se cogen donde se ve la caja: hitbox de radio 16 para la caja de 32 px. También **partículas** (`GameParticleComponent`) y textos flotantes con "wobble".
 - **Escudo inicial** solo con el pasivo **Seguro de Vida**. El Escudo Burbuja de un solo uso no se aplica en este juego.
 - Bonus de Estadísticas: la nave se mueve ×1.25. Bonus de Ubicaciones: modifica los láseres enemigos.
 
@@ -31,6 +31,14 @@ aliases: [PoopInvadersFlameGame]
 
 ## Componentes
 `DeepSpaceBackground` · `PlayerShip` · `LaserComponent` · `InvaderEnemy` · `PowerupItem` · `GameParticleComponent`.
+
+**Jefes:**
+- El de fuego lleva un aura en forma de llama cerrada, con tres lenguas que se mueven, que se cierra por debajo del cuerpo. Antes se cortaba recta a la altura del centro.
+- Virus Supremo:
+  - halo, esfera y corona en tonos planos, como las portadas;
+  - sus tres núcleos giran en una órbita achatada (`coreOrbitX`, `coreOrbitY`), como un anillo inclinado: la mitad de atrás pasa por detrás del virus y ninguno llega a la barra de vida;
+  - el núcleo que se carga brilla con un círculo translúcido, sin desenfoque.
+- `test/poop_invaders_detalles_test.dart` comprueba el aura, el hitbox del power-up y los núcleos.
 
 **`PlayerShip`:**
 - El váter es una textura común a todas las skins (`invaders_ship`) y el piloto, otra por skin (`invaders_pilot|skin`, más la de ojos cerrados).
