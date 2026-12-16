@@ -500,9 +500,18 @@ class _JuanitoModeScreenState extends State<JuanitoModeScreen>
     }
   }
 
+  // Los cuatro minijuegos: entrar en cualquiera da «Iniciación Zen»
+  static const Set<ActiveGame> _minigames = {
+    ActiveGame.cacaCatch,
+    ActiveGame.flappyPoop,
+    ActiveGame.toiletJump,
+    ActiveGame.poopInvaders,
+  };
+
   void _selectGame(ActiveGame game) {
     HapticFeedback.mediumImpact();
     _consumeOneTimePowerups(game);
+    if (_minigames.contains(game)) unawaited(_unlockGameAchievement('zen_player'));
     setState(() {
       _activeGame = game;
     });
