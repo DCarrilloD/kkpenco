@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flame/collisions.dart';
+import 'package:flame/components.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kkpenco/screens/juanito_mode/flame_games/flame_poop_invaders.dart';
@@ -58,6 +59,9 @@ void main() {
       final hitbox = p.children.whereType<CircleHitbox>().single;
       expect(hitbox.radius, 16);
       expect(p.size.x, 32);
+      // Cubre el componente entero, centrado en la caja
+      expect(hitbox.position, Vector2.zero());
+      expect(hitbox.size, p.size);
     }
   });
 
@@ -75,8 +79,9 @@ void main() {
     for (double t = 0; t < 7.0; t += 0.25) {
       virus.time = t;
       final d = await pintar(virus);
-      // Franja de la barra (62 px sobre el centro) y unos píxeles por debajo
-      for (double dy = -62; dy <= -51; dy++) {
+      // La barra (6 px centrados 62 px sobre el centro: de -65 a -59) y 2 px
+      // por debajo
+      for (double dy = -65; dy <= -57; dy++) {
         for (double dx = -42; dx <= 42; dx++) {
           final c = pixel(d, half + dx, half + dy);
           expect(esNucleo(c), isFalse, reason: 't=$t en ($dx, $dy): $c');
@@ -93,7 +98,8 @@ void main() {
     virus.time = (2 * pi / 3 + pi / 2) / 0.9;
     var c = pixel(await pintar(virus), half, half - half * InvaderEnemy.coreOrbitY);
     expect(b(c), lessThan(110), reason: 'arriba se ve la corona dorada, no el núcleo: $c');
-    // Abajo (π/2): por delante, se ve el núcleo blanco y cian
+    // Abajo (π/2): se ve el núcleo blanco y cian (nada lo tapa: comprueba
+    // que se pinta; el orden lo distingue la comprobación de arriba)
     virus.time = (2 * pi / 3 - pi / 2) / 0.9;
     c = pixel(await pintar(virus), half, half + half * InvaderEnemy.coreOrbitY);
     expect(b(c), greaterThan(180), reason: 'abajo se ve el núcleo: $c');

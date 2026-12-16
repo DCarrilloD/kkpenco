@@ -982,7 +982,7 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
   // Aura del jefe de fuego: el degradado solo depende del tamaño (fijo) y el
   // Path se reutiliza entre frames
   late final Paint _fireAuraPaint = Paint()
-    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 1.9,
+    ..shader = ui.Gradient.radial(Offset(size.x / 2, size.y / 2), size.x / 2 * 2.0,
         [Colors.yellow, Colors.orangeAccent, Colors.redAccent, Colors.transparent], [0.0, 0.33, 0.66, 1.0]);
   late final Path _fireAuraPath = Path();
   // Chispas del jefe eléctrico: se renuevan cada 80 ms, no en cada frame
@@ -1018,8 +1018,8 @@ class InvaderEnemy extends PositionComponent with HasGameReference<PoopInvadersF
           ..moveTo(x(-0.95), y(0.45))
           ..quadraticBezierTo(x(-1.3) + wave1, y(-0.3), x(-0.7) + lx, y(-1.3) + wave1)
           ..quadraticBezierTo(x(-0.45), y(-1.05), x(-0.32), y(-0.95))
-          ..quadraticBezierTo(x(-0.25), y(-1.35), x(0) + lx, y(-1.8) + wave2)
-          ..quadraticBezierTo(x(0.25), y(-1.35), x(0.32), y(-0.95))
+          ..quadraticBezierTo(x(-0.25), y(-1.3), x(0) + lx, y(-1.7) + wave2)
+          ..quadraticBezierTo(x(0.25), y(-1.3), x(0.32), y(-0.95))
           ..quadraticBezierTo(x(0.45), y(-1.05), x(0.7) + lx, y(-1.3) - wave1)
           ..quadraticBezierTo(x(1.3) - wave1, y(-0.3), x(0.95), y(0.45))
           ..quadraticBezierTo(x(0), y(1.25), x(-0.95), y(0.45))

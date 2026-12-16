@@ -46,7 +46,9 @@ class FlameGameHost extends StatefulWidget {
 class _FlameGameHostState extends State<FlameGameHost> {
   // Al reiniciar (otro juego) o salir, libera lo que guardan los componentes
   // del juego anterior, como los Picture de los fondos: GameWidget no se lo
-  // dice a los hijos.
+  // dice a los hijos. Ojo: FlameGame.dispose también vacía las cachés
+  // globales Flame.images y Flame.assets; hoy no se usan (las texturas van por
+  // SpriteCache), pero si un juego las usara habría que darle las suyas.
   @override
   void didUpdateWidget(FlameGameHost oldWidget) {
     super.didUpdateWidget(oldWidget);
