@@ -27,6 +27,14 @@ abstract final class GamePalette {
   static const Color balloonShade = Color(0xFFB91C1C);
   static const Color balloon = Color(0xFFEF4444);
 
+  // Váter de Caca Catch
+  static const Color toiletOutline = Color(0xFF334155);
+  static const Color toiletShade = Color(0xFFCBD5E1);
+  static const Color toilet = Color(0xFFF8FAFC);
+  static const Color toiletWater = Color(0xFF0E7490);
+  static const Color toiletWaterLight = Color(0x8867E8F9);
+  static const Color tongue = Color(0xFFFB7185);
+
   // Objetos que caen en Caca Catch
   static const Color itemOutline = Color(0xFF1E293B);
   static const Color paper = Color(0xFFF8FAFC);

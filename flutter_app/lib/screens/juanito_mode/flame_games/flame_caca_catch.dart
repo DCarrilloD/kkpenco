@@ -7,7 +7,7 @@ import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../game_palette.dart';
-import '../shared_game_components.dart' show GameAudio, FloatingTextComponent, PoopSkinDrawer;
+import '../shared_game_components.dart' show GameAudio, FloatingTextComponent, PoopBlink, PoopSkinDrawer;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -167,10 +167,12 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
     if (item.type == CatchItemType.bacteria || item.type == CatchItemType.chlorineBomb) {
       if (toilet.hasShield) {
         toilet.hasShield = false;
+        toilet.startHitFlash();
         addFloatingText("¡Escudo Roto!", item.position, Colors.blue);
         GameAudio.play('hit.wav', volume: 0.8);
       } else {
         lives--;
+        toilet.hurt();
         poopsCaughtConsecutively = 0;
         comboMultiplier = 1;
         onLivesChanged(lives);
@@ -185,6 +187,7 @@ class CacaCatchFlameGame extends FlameGame with PanDetector, HasCollisionDetecti
       }
     } else {
       // Recompensas
+      toilet.celebrate();
       int points = 10;
       if (item.type == CatchItemType.paper) points = 5;
       if (item.type == CatchItemType.goldenPoop) points = 50;
@@ -298,117 +301,285 @@ class ToiletPlayer extends PositionComponent with HasGameReference<CacaCatchFlam
   bool hasShield;
   ui.Image? cachedToiletImage;
 
+  // Reloj de las animaciones: avanza con el dt del juego (se para con la pausa)
+  double _time = 0;
+  double _sinceCatch = 10; // desde el último objeto bueno tragado (rebote)
+  double _happyLeft = 0; // cara contenta
+  double _hurtLeft = 0; // cara de dolor
+  double _flashLeft = 0; // destello (rojo al hacerse daño, blanco si el escudo lo para)
+  bool _redFlash = false;
+  double _tilt = 0; // inclinación al moverse, solo visual
+  double _lastX = double.nan;
+  final PoopBlink _blink = PoopBlink();
+
+  static const double happyDuration = 0.35;
+  static const double hurtDuration = 0.6;
+  static const double flashDuration = 0.18;
+  static const double maxTilt = 0.18;
+
+  bool get isBlinking => _blink.isClosed;
+  bool get isHappy => _happyLeft > 0;
+  bool get isHurt => _hurtLeft > 0;
+  bool get isFlashing => _flashLeft > 0;
+  double get tilt => _tilt;
+
+  // Textura: el váter llega por arriba más allá del componente (la tapa
+  // levantada); [_textureOrigin] es el centro del componente dentro de ella
+  static const double _textureWidth = 80;
+  static const double _textureHeight = 96;
+  static const Offset _textureOrigin = Offset(40, 62);
+
   ToiletPlayer({required this.hasShield}) {
     size = Vector2(60, 60);
     anchor = Anchor.center;
-    add(RectangleHitbox(size: Vector2(44, 20), position: Vector2(8, 0))); // Hitbox en la taza
+    add(RectangleHitbox(size: Vector2(44, 20), position: Vector2(8, 0))); // Hitbox en el asiento
   }
 
   @override
   Future<void> onLoad() async {
-    // Textura compartida entre partidas; se libera al salir del Modo Juanito
-    cachedToiletImage = await SpriteCache.getOrCreate('caca_toilet', 60, 60, (canvas) {
-      _drawToiletStatic(canvas, const Offset(30, 30));
+    // Textura compartida entre partidas; se libera al salir del Modo Juanito.
+    // La cara no va en ella: cambia de expresión y se pinta en cada frame
+    cachedToiletImage = await SpriteCache.getOrCreate('caca_toilet', _textureWidth, _textureHeight, (canvas) {
+      canvas.translate(_textureOrigin.dx, _textureOrigin.dy);
+      _paintToilet(canvas);
     });
   }
 
   @override
-  void render(Canvas canvas) {
-    final center = Offset(size.x / 2, size.y / 2);
+  void update(double dt) {
+    super.update(dt);
+    tickAnimation(dt);
+  }
 
-    if (hasShield) {
-      final shieldPaint = Paint()
-        ..color = Colors.blueAccent.withAlpha(70)
-        ..style = PaintingStyle.fill;
-      final borderPaint = Paint()
-        ..color = Colors.blueAccent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2;
-      canvas.drawCircle(center, 34, shieldPaint);
-      canvas.drawCircle(center, 34, borderPaint);
-    }
-
-    if (game.isSodaFrenzy) {
-      final frenzyPaint = Paint()
-        ..color = Colors.cyanAccent.withAlpha(70)
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(center, 36, frenzyPaint);
-    }
-
-    if (game.isFeverMode) {
-      final feverPaint = Paint()
-        ..color = Colors.amber.withAlpha(90)
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(center, 32, feverPaint);
-    }
-
-    if (cachedToiletImage != null) {
-      SpriteCache.draw(canvas, cachedToiletImage!, Offset.zero);
-    } else {
-      _drawToiletStatic(canvas, center);
+  /// Avanza las animaciones (no depende del juego): parpadeo, expresiones,
+  /// destello, rebote e inclinación según cuánto se ha movido desde el frame
+  /// anterior
+  void tickAnimation(double dt) {
+    _time += dt;
+    _sinceCatch += dt;
+    _blink.tick(dt);
+    if (_happyLeft > 0) _happyLeft -= dt;
+    if (_hurtLeft > 0) _hurtLeft -= dt;
+    if (_flashLeft > 0) _flashLeft -= dt;
+    if (dt > 0) {
+      final double vx = _lastX.isNaN ? 0 : (position.x - _lastX) / dt;
+      _lastX = position.x;
+      final double target = (vx * 0.0006).clamp(-maxTilt, maxTilt);
+      _tilt += (target - _tilt) * min(1.0, dt * 12);
     }
   }
 
-  void _drawToiletStatic(Canvas canvas, Offset center) {
-    const double half = 22;
+  /// Ha tragado algo bueno: rebota y pone cara contenta
+  void celebrate() {
+    _sinceCatch = 0;
+    _happyLeft = happyDuration;
+  }
 
-    // 1. Tanque trasero
-    final tankRect = Rect.fromLTWH(center.dx - half * 0.7, center.dy - half * 0.8, half * 1.4, half * 0.7);
-    final tankPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(tankRect.left, tankRect.top),
-        Offset(tankRect.right, tankRect.bottom),
-        [Colors.grey[200]!, Colors.grey[400]!],
-      );
-    canvas.drawRRect(RRect.fromRectAndRadius(tankRect, const Radius.circular(6)), tankPaint);
-    
-    // Pulsador de descarga
-    canvas.drawCircle(Offset(center.dx, center.dy - half * 0.6), 5, Paint()..color = Colors.grey[600]!);
-    canvas.drawCircle(Offset(center.dx, center.dy - half * 0.6), 2, Paint()..color = Colors.grey[300]!);
+  /// Se ha hecho daño: destello rojo y cara de dolor
+  void hurt() {
+    _hurtLeft = hurtDuration;
+    _happyLeft = 0;
+    _flashLeft = flashDuration;
+    _redFlash = true;
+  }
 
-    // 2. Taza
-    final bowlPaint = Paint()
-      ..shader = ui.Gradient.radial(
-        Offset(center.dx - 10, center.dy + 5),
-        half * 1.1,
-        [Colors.white, Colors.grey[300]!, Colors.grey[500]!],
-        // dart:ui exige colorStops cuando hay más de 2 colores
-        [0.0, 0.55, 1.0],
-      );
-    
-    final Path bowlPath = Path();
-    bowlPath.moveTo(center.dx - half, center.dy - half * 0.1);
-    bowlPath.quadraticBezierTo(center.dx - half * 0.9, center.dy + half * 0.8, center.dx - half * 0.3, center.dy + half * 1.1);
-    bowlPath.lineTo(center.dx + half * 0.3, center.dy + half * 1.1);
-    bowlPath.quadraticBezierTo(center.dx + half * 0.9, center.dy + half * 0.8, center.dx + half, center.dy - half * 0.1);
-    bowlPath.quadraticBezierTo(center.dx, center.dy + half * 0.2, center.dx - half, center.dy - half * 0.1);
-    canvas.drawPath(bowlPath, bowlPaint);
+  /// El escudo ha parado el golpe: destello blanco
+  void startHitFlash() {
+    _flashLeft = flashDuration;
+    _redFlash = false;
+  }
 
-    // 3. Aro / Asiento superior
-    final rimRect = Rect.fromCenter(center: Offset(center.dx, center.dy - half * 0.1), width: half * 2.0, height: half * 0.7);
-    final rimPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(rimRect.left, rimRect.top),
-        Offset(rimRect.left, rimRect.bottom),
-        [Colors.brown[400]!, Colors.brown[700]!],
-      );
-    canvas.drawOval(rimRect, rimPaint);
-    
-    // Hueco interior
-    final innerRect = Rect.fromCenter(center: Offset(center.dx, center.dy - half * 0.1), width: half * 1.5, height: half * 0.45);
-    final innerPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(innerRect.left, innerRect.top),
-        Offset(innerRect.left, innerRect.bottom),
-        [Colors.lightBlue[900]!, Colors.cyan[900]!],
-      );
-    canvas.drawOval(innerRect, innerPaint);
-    
-    // Brillo en el agua
-    canvas.drawOval(
-      Rect.fromLTWH(center.dx - half * 0.4, center.dy - half * 0.2, half * 0.3, half * 0.1),
-      Paint()..color = Colors.white.withAlpha(120),
-    );
+  /// Escala (ancho, alto) del rebote al tragar, [sinceCatch] segundos después:
+  /// se aplasta, rebota un poco y vuelve a su tamaño
+  static (double, double) gulp(double sinceCatch) {
+    final double s = 0.14 * exp(-9 * sinceCatch) * cos(16 * sinceCatch);
+    return (1 + 0.6 * s, 1 - s);
+  }
+
+  // Paints y Path fijos (REN-4: antes las auras creaban Paints en cada frame)
+  static final Paint _shieldPaint = Paint()..color = Colors.blueAccent.withAlpha(70);
+  static final Paint _shieldBorderPaint = Paint()
+    ..color = Colors.blueAccent
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
+  static final Paint _frenzyPaint = Paint()..color = Colors.cyanAccent.withAlpha(70);
+  static final Paint _feverPaint = Paint()..color = Colors.amber.withAlpha(90);
+  static final Paint _whiteFlashPaint = Paint()
+    ..filterQuality = FilterQuality.low
+    ..colorFilter = const ColorFilter.mode(Color(0xDDFFFFFF), BlendMode.srcATop);
+  static final Paint _redFlashPaint = Paint()
+    ..filterQuality = FilterQuality.low
+    ..colorFilter = const ColorFilter.mode(Color(0xAAEF4444), BlendMode.srcATop);
+  static final Paint _eyePaint = Paint()..color = GamePalette.eye;
+  static final Paint _eyeLinePaint = Paint()
+    ..color = GamePalette.eye
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.8
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  static final Paint _mouthPaint = Paint()
+    ..color = GamePalette.eye
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round;
+  static final Paint _highlightPaint = Paint()..color = Colors.white;
+  static final Paint _cheekPaint = Paint()..color = GamePalette.cheek;
+  static final Paint _tonguePaint = Paint()..color = GamePalette.tongue;
+  static final Path _facePath = Path();
+
+  // Las auras rodean el váter entero, tapa incluida
+  static const Offset _auraCenter = Offset(0, -12);
+  // Centro del asiento (y del hitbox), respecto al del componente
+  static const Offset _seatCenter = Offset(0, -21);
+
+  @override
+  void render(Canvas canvas) {
+    canvas.save();
+    canvas.translate(size.x / 2, size.y / 2);
+
+    final double pulse = 1.5 * sin(_time * 5);
+    if (hasShield) {
+      canvas.drawCircle(_auraCenter, 42 + pulse, _shieldPaint);
+      canvas.drawCircle(_auraCenter, 42 + pulse, _shieldBorderPaint);
+    }
+    if (game.isSodaFrenzy) canvas.drawCircle(_auraCenter, 44 + pulse, _frenzyPaint);
+    if (game.isFeverMode) canvas.drawCircle(_auraCenter, 40 + pulse, _feverPaint);
+
+    // Se inclina girando sobre el asiento, que así no se aparta del hitbox,
+    // y rebota desde el pie (y = 30); el hitbox no se mueve
+    canvas.translate(_seatCenter.dx, _seatCenter.dy);
+    canvas.rotate(_tilt);
+    canvas.translate(-_seatCenter.dx, -_seatCenter.dy);
+    final (sx, sy) = gulp(_sinceCatch);
+    canvas.translate(0, size.y / 2);
+    canvas.scale(sx, sy);
+    canvas.translate(0, -size.y / 2);
+
+    final img = cachedToiletImage;
+    if (img != null) {
+      final Paint? flash = isFlashing ? (_redFlash ? _redFlashPaint : _whiteFlashPaint) : null;
+      SpriteCache.draw(canvas, img, -_textureOrigin, flash);
+    }
+    _drawFace(canvas);
+    canvas.restore();
+  }
+
+  static const Offset _eyeL = Offset(-7.5, -3.5);
+  static const Offset _eyeR = Offset(7.5, -3.5);
+
+  void _drawFace(Canvas c) {
+    c.drawOval(Rect.fromCenter(center: const Offset(-13.5, 2.5), width: 6, height: 3.6), _cheekPaint);
+    c.drawOval(Rect.fromCenter(center: const Offset(13.5, 2.5), width: 6, height: 3.6), _cheekPaint);
+    if (isHurt) {
+      // Ojos > < y boca ondulada
+      _facePath
+        ..reset()
+        ..moveTo(-10, -6.5)
+        ..lineTo(-5.5, -3.5)
+        ..lineTo(-10, -0.5)
+        ..moveTo(10, -6.5)
+        ..lineTo(5.5, -3.5)
+        ..lineTo(10, -0.5);
+      c.drawPath(_facePath, _eyeLinePaint);
+      _facePath
+        ..reset()
+        ..moveTo(-5, 4.5)
+        ..quadraticBezierTo(-2.5, 2.5, 0, 4.5)
+        ..quadraticBezierTo(2.5, 6.5, 5, 4.5);
+      c.drawPath(_facePath, _mouthPaint);
+    } else if (isHappy) {
+      // Ojos ^ ^ y boca abierta con lengua
+      for (final eye in const [_eyeL, _eyeR]) {
+        c.drawArc(Rect.fromCenter(center: eye + const Offset(0, 1), width: 6, height: 5), pi, pi, false, _eyeLinePaint);
+      }
+      _facePath
+        ..reset()
+        ..moveTo(-5.5, 1.5)
+        ..quadraticBezierTo(0, 12, 5.5, 1.5)
+        ..close();
+      c.drawPath(_facePath, _eyePaint);
+      c.drawOval(Rect.fromCenter(center: const Offset(0, 5.8), width: 4.5, height: 2.6), _tonguePaint);
+    } else {
+      if (isBlinking) {
+        for (final eye in const [_eyeL, _eyeR]) {
+          c.drawArc(Rect.fromCenter(center: eye - const Offset(0, 1), width: 6, height: 4), 0, pi, false, _eyeLinePaint);
+        }
+      } else {
+        for (final eye in const [_eyeL, _eyeR]) {
+          c.drawOval(Rect.fromCenter(center: eye, width: 4.6, height: 6), _eyePaint);
+          c.drawCircle(eye + const Offset(-0.9, -1.4), 1.2, _highlightPaint);
+          c.drawCircle(eye + const Offset(1, 1.3), 0.6, _highlightPaint);
+        }
+      }
+      c.drawArc(Rect.fromCenter(center: const Offset(0, 1.5), width: 8, height: 5.5), 0.15 * pi, 0.7 * pi, false, _mouthPaint);
+    }
+  }
+
+  /// El váter sin la cara, centrado en el centro del componente: tapa
+  /// levantada, pie, taza y asiento con el agua, en tonos planos con contorno
+  static void _paintToilet(Canvas c) {
+    final outline = Paint()
+      ..color = GamePalette.toiletOutline
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeJoin = StrokeJoin.round;
+    final base = Paint()..color = GamePalette.toilet;
+    final shade = Paint()..color = GamePalette.toiletShade;
+
+    // Sombra plana: la silueta en el tono oscuro y encima la misma, movida
+    // hacia la luz (arriba a la izquierda), recortada a la silueta
+    void cel(Path p, Offset light) {
+      c.save();
+      c.clipPath(p);
+      c.drawPath(p, shade);
+      c.drawPath(p.shift(light), base);
+      c.restore();
+      c.drawPath(p, outline);
+    }
+
+    // 1. Tapa levantada, detrás del asiento, con su borde interior
+    cel(Path()..addRRect(RRect.fromLTRBR(-15, -56, 15, -17, const Radius.circular(15))), const Offset(-3, -2));
+    c.drawRRect(RRect.fromLTRBR(-10, -50, 10, -24, const Radius.circular(10)), shade);
+    c.drawRRect(
+        RRect.fromLTRBR(-10, -50, 10, -24, const Radius.circular(10)),
+        Paint()
+          ..color = GamePalette.toiletOutline.withAlpha(110)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+
+    // 2. Pie
+    cel(
+        Path()
+          ..moveTo(-9, 12)
+          ..lineTo(-12, 24)
+          ..lineTo(12, 24)
+          ..lineTo(9, 12)
+          ..close(),
+        const Offset(-3, 0));
+    cel(Path()..addRRect(RRect.fromLTRBR(-15, 23, 15, 28.5, const Radius.circular(2.5))), const Offset(-3, -1));
+
+    // 3. Taza
+    cel(
+        Path()
+          ..moveTo(-24, -21)
+          ..cubicTo(-24, -2, -18, 12, -9, 15)
+          ..lineTo(9, 15)
+          ..cubicTo(18, 12, 24, -2, 24, -21)
+          ..close(),
+        const Offset(-4, -3));
+
+    // 4. Asiento con el agua
+    final seat = Rect.fromCenter(center: const Offset(0, -21), width: 50, height: 18);
+    cel(Path()..addOval(seat), const Offset(-2, -1.5));
+    final water = Rect.fromCenter(center: const Offset(0, -21), width: 36, height: 10);
+    c.drawOval(water, Paint()..color = GamePalette.toiletWater);
+    c.drawOval(Rect.fromCenter(center: const Offset(-6, -22.5), width: 12, height: 3), Paint()..color = GamePalette.toiletWaterLight);
+    c.drawOval(
+        water,
+        Paint()
+          ..color = GamePalette.toiletOutline
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
   }
 }
 
