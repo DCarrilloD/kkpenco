@@ -591,8 +591,8 @@ class PoopSkinDrawer {
     if (skin == '🦄') {
       final double glow = 0.4 + 0.6 * sin(time * 5).abs();
       _magicPaint.color = const Color(0xFFFFF59D).withAlpha((glow * 255).toInt());
-      _sparkle(canvas, center + Offset(-half * 0.45, -half * 1.12), size * 0.1 * (0.7 + 0.3 * glow));
-      _sparkle(canvas, center + Offset(half * 0.42, -half * 0.98), size * 0.08 * (1.0 - 0.3 * glow));
+      drawSparkle(canvas, center + Offset(-half * 0.45, -half * 1.12), size * 0.1 * (0.7 + 0.3 * glow), _magicPaint);
+      drawSparkle(canvas, center + Offset(half * 0.42, -half * 0.98), size * 0.08 * (1.0 - 0.3 * glow), _magicPaint);
     } else if (skin == '🤖') {
       final scan = Offset(center.dx + sin(time * 6) * half * 0.36, center.dy - half * 0.1);
       canvas.drawCircle(scan, size * 0.11, _scanGlow);
@@ -601,7 +601,9 @@ class PoopSkinDrawer {
   }
 
   // Destello de cuatro puntas de radio [r]
-  static void _sparkle(Canvas canvas, Offset c, double r) {
+  /// Destello de cuatro puntas de radio [r] centrado en [c] (reutiliza un
+  /// Path, así que vale para pintarlo en cada frame)
+  static void drawSparkle(Canvas canvas, Offset c, double r, Paint paint) {
     _sparklePath
       ..reset()
       ..moveTo(c.dx, c.dy - r)
@@ -610,6 +612,6 @@ class PoopSkinDrawer {
       ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
       ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
       ..close();
-    canvas.drawPath(_sparklePath, _magicPaint);
+    canvas.drawPath(_sparklePath, paint);
   }
 }

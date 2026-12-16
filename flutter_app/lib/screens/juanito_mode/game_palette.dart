@@ -27,6 +27,36 @@ abstract final class GamePalette {
   static const Color balloonShade = Color(0xFFB91C1C);
   static const Color balloon = Color(0xFFEF4444);
 
+  // Váter de Caca Catch
+  static const Color toiletOutline = Color(0xFF334155);
+  static const Color toiletShade = Color(0xFFCBD5E1);
+  static const Color toilet = Color(0xFFF8FAFC);
+  static const Color toiletWater = Color(0xFF0E7490);
+  static const Color toiletWaterLight = Color(0x8867E8F9);
+  static const Color tongue = Color(0xFFFB7185);
+
+  // Objetos que caen en Caca Catch
+  static const Color itemOutline = Color(0xFF1E293B);
+  static const Color paper = Color(0xFFF8FAFC);
+  static const Color paperShade = Color(0xFFCBD5E1);
+  static const Color paperCore = Color(0xFFC08A5A);
+  static const Color paperCoreHole = Color(0xFF6B4423);
+  static const Color soap = Color(0xFF7DD3FC);
+  static const Color soapShade = Color(0xFF38BDF8);
+  static const Color soda = Color(0xFF22D3EE);
+  static const Color sodaShade = Color(0xFF0891B2);
+  static const Color metal = Color(0xFFCBD5E1);
+  static const Color bolt = Color(0xFFFDE047);
+  static const Color bomb = Color(0xFF475569);
+  static const Color bombShade = Color(0xFF1E293B);
+  static const Color fuse = Color(0xFFB45309);
+  static const Color spark = Color(0xFFFDE047);
+  static const Color bacteria = Color(0xFFC084FC);
+  static const Color bacteriaShade = Color(0xFF9333EA);
+  static const Color bacteriaOutline = Color(0xFF3B0764);
+  static const Color gold = Color(0xFFFBBF24);
+  static const Color goldGlow = Color(0x66FBBF24);
+
   /// Franjas de la skin 🌈, de arriba abajo
   static const List<Color> rainbow = [
     Color(0xFFEF4444),
