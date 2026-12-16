@@ -22,6 +22,11 @@ abstract final class GamePalette {
   // Ventanas encendidas de la ciudad del fondo de Flappy Poop
   static const Color cityWindow = Color(0xCCFDE68A);
 
+  // Globo de Toilet Jump
+  static const Color balloonOutline = Color(0xFF7F1D1D);
+  static const Color balloonShade = Color(0xFFB91C1C);
+  static const Color balloon = Color(0xFFEF4444);
+
   /// Franjas de la skin 🌈, de arriba abajo
   static const List<Color> rainbow = [
     Color(0xFFEF4444),

@@ -23,7 +23,7 @@ flowchart TB
 | `juanito_mode/caca_catch_game.dart`, `flappy_poop_game.dart`, `toilet_jump_game.dart`, `poop_invaders_game.dart` | **Wrappers** finos: crean el `FlameGame` con sus parámetros (skin, power-ups, bonus) y llevan la puntuación y las vidas en el estado de Flutter |
 | `juanito_mode/flame_game_host.dart` | Envoltorio común: puntuación, título, botones de silencio, pausa y salir, contenedor con borde, HUD encima y overlay |
 | `juanito_mode/in_game_overlay.dart` | Pantalla de pausa y de fin de partida |
-| `juanito_mode/shared_game_components.dart` | `GameAudio`, `FloatingTextComponent` y `PoopSkinDrawer` (la caca de cada skin con el estilo de las portadas: contorno, sombreado plano, ojos con brillos; efectos animados aparte con `drawBackEffects`/`drawFrontEffects`) |
+| `juanito_mode/shared_game_components.dart` | `GameAudio`, `FloatingTextComponent` `PoopSkinDrawer` (la caca de cada skin con el estilo de las portadas: contorno, sombreado plano, ojos con brillos; efectos animados aparte con `drawBackEffects`/`drawFrontEffects`, que los tres jugadores pintan en cada frame) y `PoopBlink` (el parpadeo común) |
 | `juanito_mode/game_palette.dart` | `GamePalette`: los colores de los minijuegos (tonos de cada skin, alas, tuberías y ciudad de Flappy) |
 | `flame_games/flame_*.dart` | La lógica de cada juego (`FlameGame` + componentes) |
 | `flame_games/sprite_rasterizer.dart` | `SpriteRasterizer`, `SpriteCache` y `EmojiSprites` |

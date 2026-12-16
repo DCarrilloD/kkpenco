@@ -5,7 +5,7 @@ import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
-import '../shared_game_components.dart' show PoopSkinDrawer, GameAudio, FloatingTextComponent;
+import '../shared_game_components.dart' show PoopBlink, PoopSkinDrawer, GameAudio, FloatingTextComponent;
 import '../../../models/achievement.dart';
 import '../game_palette.dart';
 import 'sprite_rasterizer.dart';
@@ -323,16 +323,14 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
   double _time = 0;
   // Segundos desde el último aleteo (grande al empezar: sin estirón inicial)
   double _sinceJump = 10;
-  double _blinkIn = 2.0; // hasta el próximo parpadeo
-  double _blinkLeft = 0; // lo que queda con los ojos cerrados
+  final PoopBlink _blink = PoopBlink();
   double _flashLeft = 0; // lo que queda del destello blanco
-  static final Random _rng = Random();
 
-  static const double blinkDuration = 0.12;
+  static const double blinkDuration = PoopBlink.duration;
   static const double flashDuration = 0.15;
   static const double flapDuration = 0.22;
 
-  bool get isBlinking => _blinkLeft > 0;
+  bool get isBlinking => _blink.isClosed;
   bool get isFlashing => _flashLeft > 0;
 
   PoopPlayer({required this.skin, required this.hasShield}) {
@@ -397,15 +395,7 @@ class PoopPlayer extends PositionComponent with HasGameReference<FlappyPoopFlame
     _time += dt;
     _sinceJump += dt;
     if (_flashLeft > 0) _flashLeft -= dt;
-    if (_blinkLeft > 0) {
-      _blinkLeft -= dt;
-    } else {
-      _blinkIn -= dt;
-      if (_blinkIn <= 0) {
-        _blinkLeft = blinkDuration;
-        _blinkIn = 2.5 + _rng.nextDouble() * 2.0;
-      }
-    }
+    _blink.tick(dt);
   }
 
   /// Escala (x, y) tras aletear: se estira hacia arriba, vuelve con un leve

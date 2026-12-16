@@ -6,7 +6,8 @@ import 'package:flame/game.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../shared_game_components.dart' show PoopSkinDrawer, GameAudio, FloatingTextComponent;
+import '../game_palette.dart';
+import '../shared_game_components.dart' show PoopBlink, PoopSkinDrawer, GameAudio, FloatingTextComponent;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -321,6 +322,15 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
   double scaleModY = 1.0;
 
   ui.Image? cachedPoopImage;
+  // La misma caca con los ojos cerrados, para el parpadeo
+  ui.Image? cachedBlinkImage;
+
+  // Reloj de las animaciones (efectos de la skin y parpadeo): avanza con el
+  // dt del juego, así que se para con la pausa
+  double _time = 0;
+  final PoopBlink _blink = PoopBlink();
+
+  bool get isBlinking => _blink.isClosed;
 
   JumpingPoop({required this.skin, bool startJetpack = false, bool startSuperJump = false}) {
     size = Vector2(30, 30);
@@ -339,11 +349,15 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
   @override
   Future<void> onLoad() async {
     // Textura compartida por skin entre partidas; se libera al salir del modo
-    // Lienzo de 64: con corona, cuerno o llamas la caca ocupa hasta ±27 desde
-    // el centro (las chispas de 🔥, según el instante), y en uno de 32 salía
-    // recortada
+    // Lienzo de 64: con corona o cuerno la caca ocupa hasta ±27 desde el
+    // centro, y en uno de 32 salía recortada. Los efectos de la skin (llamas
+    // de 🔥…) no van en la textura, que los dejaba congelados: se pintan en
+    // cada frame
     cachedPoopImage = await SpriteCache.getOrCreate('jump_player|$skin', 64, 64, (canvas) {
-      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 30.0, skin: skin);
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 30.0, skin: skin, withEffects: false);
+    });
+    cachedBlinkImage = await SpriteCache.getOrCreate('jump_player|$skin|blink', 64, 64, (canvas) {
+      PoopSkinDrawer.drawPoop(canvas, const Offset(32, 32), 30.0, skin: skin, withEffects: false, eyesClosed: true);
     });
   }
 
@@ -382,9 +396,16 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
     HapticFeedback.heavyImpact();
   }
 
+  /// Avanza el reloj de los efectos y el parpadeo (no depende del juego)
+  void tickAnimation(double dt) {
+    _time += dt;
+    _blink.tick(dt);
+  }
+
   @override
   void update(double dt) {
     super.update(dt);
+    tickAnimation(dt);
 
     // Recovery of squash & stretch
     scaleModX += (1.0 - scaleModX) * 5.0 * dt;
@@ -409,31 +430,51 @@ class JumpingPoop extends PositionComponent with HasGameReference<ToiletJumpFlam
     if (position.x > game.size.x - 5) position.x = 5;
   }
 
+  // Pinceles fijos (REN-4: antes el jetpack y el globo los creaban en cada frame)
+  static final Paint _jetpackPaint = Paint()..color = Colors.blueAccent.withAlpha(60);
+  static final Paint _stringPaint = Paint()..color = Colors.white70..strokeWidth = 1.0;
+  static final Paint _balloonShadePaint = Paint()..color = GamePalette.balloonShade;
+  static final Paint _balloonPaint = Paint()..color = GamePalette.balloon;
+  static final Paint _balloonShinePaint = Paint()..color = GamePalette.highlight;
+  static final Paint _balloonOutlinePaint = Paint()
+    ..color = GamePalette.balloonOutline
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+
   @override
   void render(Canvas canvas) {
+    // El lienzo empieza en la esquina de arriba a la izquierda aunque el ancla
+    // sea el centro: antes la caca se pintaba ahí, 15 px arriba y a la
+    // izquierda de su hitbox, y parecía flotar sobre las plataformas. Ahora se
+    // estira y se aplasta desde la base del hitbox (la que toca la plataforma)
+    // y luego se pinta todo respecto al centro
     canvas.save();
+    canvas.translate(size.x / 2, size.y);
     canvas.scale(scaleModX, scaleModY);
-    
+    canvas.translate(0, -size.y / 2);
+
     if (hasJetpack) {
-      canvas.drawCircle(Offset.zero, 20, Paint()..color = Colors.blueAccent.withAlpha(60));
+      canvas.drawCircle(Offset.zero, 20, _jetpackPaint);
     }
     if (hasBalloon) {
-      final linePaint = Paint()..color = Colors.white70..strokeWidth = 1.0;
-      canvas.drawLine(const Offset(0, -10), const Offset(12, -32), linePaint);
-      const gWidth = 14.0;
-      const gHeight = 18.0;
-      const gx = 12.0;
-      const gy = -42.0;
-      final balloonPaint = Paint()..shader = ui.Gradient.radial(const Offset(gx - 2, gy - 3), gWidth, [Colors.red[300]!, Colors.red[700]!]);
-      canvas.drawOval(Rect.fromCenter(center: const Offset(gx, gy), width: gWidth, height: gHeight), balloonPaint);
+      canvas.drawLine(const Offset(0, -10), const Offset(12, -32), _stringPaint);
+      // Globo en tonos planos: sombra, base desplazada hacia la luz, brillo y contorno
+      final globo = Rect.fromCenter(center: const Offset(12, -42), width: 14, height: 18);
+      canvas.drawOval(globo, _balloonShadePaint);
+      canvas.drawOval(Rect.fromLTWH(globo.left, globo.top, 11.5, 15), _balloonPaint);
+      canvas.drawOval(Rect.fromCenter(center: const Offset(9, -46), width: 3, height: 5), _balloonShinePaint);
+      canvas.drawOval(globo, _balloonOutlinePaint);
     }
 
-    if (cachedPoopImage != null) {
-      SpriteCache.draw(canvas, cachedPoopImage!, const Offset(-32, -32));
+    PoopSkinDrawer.drawBackEffects(canvas, Offset.zero, 30.0, skin: skin, time: _time);
+    final body = isBlinking ? (cachedBlinkImage ?? cachedPoopImage) : cachedPoopImage;
+    if (body != null) {
+      SpriteCache.draw(canvas, body, const Offset(-32, -32));
     } else {
-      PoopSkinDrawer.drawPoop(canvas, Offset.zero, 30.0, skin: skin);
+      PoopSkinDrawer.drawPoop(canvas, Offset.zero, 30.0, skin: skin, withEffects: false);
     }
-    
+    PoopSkinDrawer.drawFrontEffects(canvas, Offset.zero, 30.0, skin: skin, time: _time);
+
     canvas.restore();
   }
 }

@@ -150,6 +150,31 @@ class FloatingTextComponent extends PositionComponent {
   }
 }
 
+/// Parpadeo de la caca de los jugadores: el primero a los 2 s y luego cada
+/// 2,5-4,5 s, con los ojos cerrados [duration] segundos. Avanza con el dt del
+/// juego ([tick]), así que se para con la pausa.
+class PoopBlink {
+  static const double duration = 0.12;
+  static final Random _rng = Random();
+
+  double _nextIn = 2.0; // hasta el próximo parpadeo
+  double _left = 0; // lo que queda con los ojos cerrados
+
+  bool get isClosed => _left > 0;
+
+  void tick(double dt) {
+    if (_left > 0) {
+      _left -= dt;
+      return;
+    }
+    _nextIn -= dt;
+    if (_nextIn <= 0) {
+      _left = duration;
+      _nextIn = 2.5 + _rng.nextDouble() * 2.0;
+    }
+  }
+}
+
 class PoopSkinDrawer {
   /// Dibuja la caca de [skin] centrada en [center], con el estilo de las
   /// portadas (ver [GamePalette]). Con [withEffects] incluye las partes

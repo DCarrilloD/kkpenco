@@ -52,6 +52,41 @@ void main() {
     expect((GameStar(x: 0, y: 0, speed: 1, size: 0.5).paint.color.a * 255).round(), 40);
   });
 
+  test('la nave pinta su piloto con los efectos y el parpadeo de cada skin', () async {
+    for (final skin in ['💩', '👑', '😎', '🔥', '🌈', '🦄', '👽', '🤖']) {
+      final nave = PlayerShip(skin: skin);
+      await nave.onLoad();
+      for (var frame = 0; frame < 6; frame++) {
+        nave.tickAnimation(0.05);
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        nave.render(canvas);
+        expect(canvas.getSaveCount(), 1, reason: skin); // save/restore equilibrados
+        recorder.endRecording().dispose();
+      }
+      nave.tickAnimation(1.75); // llega el primer parpadeo, a los 2 s
+      expect(nave.isBlinking, isTrue, reason: skin);
+      nave.render(lienzo());
+    }
+  });
+
+  test('las llamas del piloto 🔥 se mueven con el tiempo del juego', () async {
+    final nave = PlayerShip(skin: '🔥');
+    await nave.onLoad();
+    Future<List<int>> pixeles() async {
+      final recorder = ui.PictureRecorder();
+      nave.render(ui.Canvas(recorder));
+      final img = await recorder.endRecording().toImage(60, 60);
+      return (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List().toList();
+    }
+
+    nave.tickAnimation(0.3);
+    final antes = await pixeles();
+    expect(await pixeles(), antes, reason: 'sin avanzar el tiempo no cambian');
+    nave.tickAnimation(0.2);
+    expect(await pixeles(), isNot(antes));
+  });
+
   test('tubería de Flappy Poop con estrella', () {
     PipePair(gapY: 100, gapHeight: 125, hasStar: true).render(lienzo());
   });
