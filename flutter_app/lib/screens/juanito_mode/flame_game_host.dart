@@ -44,6 +44,27 @@ class FlameGameHost extends StatefulWidget {
 }
 
 class _FlameGameHostState extends State<FlameGameHost> {
+  // Al reiniciar (otro juego) o salir, libera lo que guardan los componentes
+  // del juego anterior, como los Picture de los fondos: GameWidget no se lo
+  // dice a los hijos.
+  @override
+  void didUpdateWidget(FlameGameHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.game;
+    if (old != widget.game && old is FlameGame) {
+      // El GameWidget aún lo tiene: se libera al acabar este frame
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
+
+  @override
+  void dispose() {
+    // Flutter desmonta antes los hijos: el GameWidget ya lo ha soltado
+    final game = widget.game;
+    if (game is FlameGame) game.dispose();
+    super.dispose();
+  }
+
   // Botón compacto: los IconButton por defecto miden 48x48 y desbordan la cabecera en anchos estrechos
   Widget _compactIconButton(IconData icon, VoidCallback onPressed) {
     return IconButton(
