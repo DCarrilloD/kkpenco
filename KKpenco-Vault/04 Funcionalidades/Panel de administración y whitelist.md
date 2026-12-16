@@ -32,6 +32,6 @@ El botón **«Migrar datos privados (una vez)»** llama a la Cloud Function `mig
 > [!success] La lista blanca se aplica en el servidor (SEG-1, Fase 4, `a98d08b`)
 > La Function `checkWhitelist` (*blocking function* `beforeUserCreated`) rechaza los registros, por email o con Google, cuyo email no está en `authorized_emails`. La app muestra «Tu correo no está en la lista de invitados de KKpenco. Pide al administrador que te añada.». Las cuentas que ya existían no pasan por ahí.
 >
-> **Sin desplegar**: hasta entonces, cualquiera con el APK puede registrarse y leer KKs, chat, fotos y perfiles. Para desplegarla hay que pasar antes el proyecto a **Identity Platform**. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
+> **Sin desplegar** (el resto de Functions y las reglas se desplegaron el 2026-12-16): hasta entonces, cualquiera con el APK puede registrarse y leer KKs, chat, fotos y perfiles. Para desplegarla hay que pasar antes el proyecto a **Identity Platform**. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 >
 > Antes de la Fase 4, `signUp` no consultaba la lista (el chequeo se desactivó y nunca volvió) y el panel daba una sensación de control que no existía. Era el ítem **2.3** del [[Plan de mejoras v2 (pendiente)]].

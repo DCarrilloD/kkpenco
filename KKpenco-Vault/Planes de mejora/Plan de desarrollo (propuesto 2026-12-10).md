@@ -4,8 +4,8 @@ aliases: [Plan de desarrollo, Plan v3]
 ---
 # Plan de desarrollo (propuesto 2026-12-10)
 
-> [!success] Estado: **fases 0-8 hechas; las 1-7, mergeadas en `main` y sin desplegar**
-> Se aprobó el 2026-12-10 y cada fase entró por un PR con la CI en verde. Las decisiones D1-D4 se tomaron todas con la opción **a**. Lo que falta: desplegar en orden (ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]) y probar en un dispositivo real.
+> [!success] Estado: **fases 0-8 hechas; las 1-7, mergeadas en `main` y desplegadas en parte (2026-12-16)**
+> Se aprobó el 2026-12-10 y cada fase entró por un PR con la CI en verde. Las decisiones D1-D4 se tomaron todas con la opción **a**. El 2026-12-16 se desplegaron las reglas de Firestore y las Cloud Functions, salvo `checkWhitelist`. Lo que falta: el resto del despliegue en orden (ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]]) y probar en un dispositivo real.
 
 ## Estado de ejecución
 

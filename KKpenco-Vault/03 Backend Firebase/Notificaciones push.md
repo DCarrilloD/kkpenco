@@ -41,7 +41,7 @@ sequenceDiagram
 | `chat` | ❌ (opt-in) | Mensajes nuevos en el COS |
 
 > [!success] Varios dispositivos por usuario (Fase 4, `fe0ea4f`)
-> Antes `users.fcmToken` guardaba **un solo token** y solo recibía avisos el último móvil registrado (BUG-12). Ahora es una lista en `private/data`, que solo lee su dueño. Mientras dure la migración, las [[Cloud Functions]] siguen leyendo también el `fcmToken` antiguo, que escriben los APK anteriores a la Fase 4; `migratePrivacy` lo mueve a la lista. **Sin desplegar.**
+> Antes `users.fcmToken` guardaba **un solo token** y solo recibía avisos el último móvil registrado (BUG-12). Ahora es una lista en `private/data`, que solo lee su dueño. Mientras dure la migración, las [[Cloud Functions]] siguen leyendo también el `fcmToken` antiguo, que escriben los APK anteriores a la Fase 4; `migratePrivacy` lo mueve a la lista. Las Functions están desplegadas desde el 2026-12-16; falta repartir el APK nuevo y lanzar la migración desde el panel de administración.
 
 > [!warning] API obsoleta (deuda del PR 7.7)
 > En `firebase_messaging` 17, `getToken`, `onTokenRefresh` y `deleteToken` están marcados como obsoletos (hay 5 `ignore` en el servicio). La API nueva (`register()`/`onRegistered`) devuelve el FID y no el token FCM, así que migrar obliga a cambiar también `functions/index.js` y probarlo en un móvil.

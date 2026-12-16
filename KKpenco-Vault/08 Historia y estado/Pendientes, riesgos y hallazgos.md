@@ -59,7 +59,7 @@ Así que *registrar y borrar en menos de 5 minutos* sirve para farmear monedas, 
 > `KKEvent.displayStreak` da la racha por rota al pintarla si el último registro es de antes de ayer.
 `currentStreak` solo se recalcula al registrar o borrar (`addEvent` y `_updateUserStreaks`). El ranking, el perfil (`getUserStreaks`) y el widget El Vigía muestran el valor guardado aunque hayan pasado días sin registrar. **Arreglo:** al pintar, considerar la racha rota si `lastPoop` es anterior a ayer. Ver [[Rachas]].
 
-## ✅ 6. Duelos que no caducaban solos (resuelto, sin desplegar)
+## ✅ 6. Duelos que no caducaban solos (resuelto, desplegado el 2026-12-16)
 > [!success] Resuelto en la Fase 3 (`4827681`)
 > La función programada `closeExpiredDuels` cierra cada día a las 04:00 los duelos vencidos.
 Que un duelo venza solo se comprueba cuando un participante registra una KK. Los duelos `active` pasados de fecha y los `pending` sin aceptar se quedan así para siempre. **Arreglo:** una función programada (`onSchedule`) diaria, o comprobarlo al leer. Ver [[Ranking, duelos y empujones]].
@@ -69,12 +69,12 @@ Que un duelo venza solo se comprueba cuando un participante registra una KK. Los
 > El tracker tiene otra vez selectores de color y dificultad, así que esos logros y el bonus por dificultad vuelven a ser alcanzables.
 El tracker (`tracker_screen.dart:451-457`) y el widget (`main.dart:123-125`) fijan **color Marrón** y **dificultad 3**. Por eso `poop_rainbow`, `perfect_attendance` y `hard_worker` son inalcanzables, y el bonus de +5 K$ por dificultad ≥ 4 no se da nunca. **Opciones:** añadir los selectores al tracker o retirar esos logros. Ver [[Logros]].
 
-## 🟡 8. Modelo de confianza de las reglas (mitigado, sin desplegar)
+## 🟡 8. Modelo de confianza de las reglas (mitigado, desplegado el 2026-12-16)
 > [!note] Mitigado en la Fase 4 (SEG-2, `8696480`)
 > Las reglas limitan ahora cada escritura: el dueño solo mueve `poopCount` de uno en uno, `duelsCompleted` sube de uno en uno, los K$ suben como mucho 5000 por escritura y las skins solo se desbloquean pagando. Un rival solo puede sumar 1 a `duelsCompleted` y dar el logro `duelist`. Sigue siendo un modelo de confianza dentro de esos límites, y el tope diario del chat lo aplica el cliente, no las reglas.
 El dueño puede escribir cualquier campo de su doc salvo `role` (`kcoins`, `poopCount`, `achievements`, rachas), y cualquiera puede tocar `duelsCompleted` y `achievements` de otro. Es aceptable para un grupo de amigos, pero conviene saberlo. Ver [[Reglas de seguridad]].
 
-## ✅ 9. Push a un solo dispositivo por usuario (resuelto, sin desplegar)
+## ✅ 9. Push a un solo dispositivo por usuario (resuelto; Functions desplegadas el 2026-12-16, falta el APK nuevo)
 > [!success] Resuelto en la Fase 4 (`fe0ea4f`)
 > Los tokens van en un array `fcmTokens` dentro de `users/{uid}/private/data`, y las Functions envían a todos. Ver [[Notificaciones push]] (la nota es anterior al cambio).
 `users.fcmToken` es un string (`database_service.dart:1144`): si alguien usa dos móviles, solo recibe avisos el último. **Arreglo:** un array o una subcolección de tokens. Ver [[Notificaciones push]].
