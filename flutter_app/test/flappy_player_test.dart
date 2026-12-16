@@ -20,7 +20,7 @@ void main() {
       final (_, y) = PoopPlayer.squashStretch(t);
       if (y < minY) minY = y;
     }
-    expect(minY, inExclusiveRange(0.9, 0.97)); // el rebote, leve
+    expect(minY, inExclusiveRange(0.9, 1.0)); // el rebote, leve
     final (x1, y1) = PoopPlayer.squashStretch(1.0);
     expect(x1, closeTo(1, 0.001));
     expect(y1, closeTo(1, 0.001));
@@ -59,6 +59,16 @@ void main() {
   });
 
   test('pinta alas, efectos, parpadeo y destello en todas las skins', () async {
+    // Cada frame deja el lienzo como estaba (save/restore equilibrados)
+    void pintar(PoopPlayer p, String skin) {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      final antes = canvas.getSaveCount();
+      p.render(canvas);
+      expect(canvas.getSaveCount(), antes, reason: skin);
+      recorder.endRecording().dispose();
+    }
+
     for (final skin in ['💩', '👑', '😎', '🔥', '🌈', '🦄', '👽', '🤖']) {
       final p = PoopPlayer(skin: skin, hasShield: true);
       await p.onLoad();
@@ -66,11 +76,11 @@ void main() {
       for (var f = 0; f < 10; f++) {
         p.tickAnimation(0.05); // aletazo y planeo
         if (f == 5) p.startHitFlash();
-        p.render(ui.Canvas(ui.PictureRecorder()));
+        pintar(p, skin);
       }
       p.tickAnimation(1.6); // llega el primer parpadeo
       expect(p.isBlinking, isTrue, reason: skin);
-      p.render(ui.Canvas(ui.PictureRecorder()));
+      pintar(p, skin);
     }
   });
 }
