@@ -203,14 +203,102 @@ class ToiletJumpFlameGame extends FlameGame with TapCallbacks, HasCollisionDetec
 // --- COMPONENTS ---
 
 class ParallaxSky extends PositionComponent with HasGameReference<ToiletJumpFlameGame> {
-  // El gradiente del cielo cambia de forma continua con la altura: se recrea
-  // el shader solo cada 40 px de ascenso (bucket) en coordenadas locales y se
-  // traslada con la cámara, en vez de crear un ui.Gradient nuevo por frame.
-  ui.Shader? _skyShader;
+  // Cielo de día con nubes, como en la portada, que al subir se vuelve
+  // atardecer, noche y espacio. El degradado se rehace solo cada 40 px de
+  // ascenso (bucket) o si cambia la pantalla, en coordenadas locales que se
+  // trasladan con la cámara; nubes (texturas), destellos y estrellas usan
+  // Paints fijos (REN-4).
+  final Paint _skyPaint = Paint();
   int _shaderBucket = 1 << 30;
+  double _shaderScreenHeight = -1;
 
   // Tiempo acumulado con dt para el parpadeo de estrellas (pausa-safe)
   double _twinkleTime = 0;
+
+  List<ui.Image> _clouds = const [];
+
+  /// Colores del cielo (arriba, abajo) por altura subida, de la portada al
+  /// espacio; entre dos tramos se mezclan
+  static const List<(double, Color, Color)> _skyStops = [
+    (0, Color(0xFF2E9BE0), Color(0xFFA8DEF8)), // día
+    (4000, Color(0xFF3B82F6), Color(0xFFBAE6FD)), // día, más arriba
+    (8000, Color(0xFF6D5BD0), Color(0xFFFB923C)), // atardecer
+    (14000, Color(0xFF0F172A), Color(0xFF312E81)), // noche
+    (24000, Color(0xFF030712), Color(0xFF1E1B4B)), // espacio
+  ];
+
+  static (Color, Color) skyColors(double height) {
+    final first = _skyStops.first;
+    if (height <= first.$1) return (first.$2, first.$3);
+    for (var i = 1; i < _skyStops.length; i++) {
+      final (h1, top1, bottom1) = _skyStops[i];
+      if (height < h1) {
+        final (h0, top0, bottom0) = _skyStops[i - 1];
+        final double t = (height - h0) / (h1 - h0);
+        return (Color.lerp(top0, top1, t)!, Color.lerp(bottom0, bottom1, t)!);
+      }
+    }
+    final last = _skyStops.last;
+    return (last.$2, last.$3);
+  }
+
+  /// Las nubes se ven de día y se desvanecen al atardecer
+  static double cloudOpacity(double height) => (1 - (height - 6000) / 6000).clamp(0.0, 1.0);
+
+  /// Las estrellas salen al atardecer y brillan del todo de noche
+  static double starOpacity(double height) => ((height - 8000) / 6000).clamp(0.0, 1.0);
+
+  // Nubes: tres formas (ancho, alto)...
+  static const List<(double, double)> _cloudSizes = [(96, 40), (64, 28), (128, 50)];
+  // ...y dónde van: x e y relativas, forma y parallax (las lejanas, pequeñas
+  // y lentas)
+  static const List<(double, double, int, double)> _cloudSpots = [
+    (0.12, 0.05, 0, 0.4),
+    (0.85, 0.22, 1, 0.25),
+    (0.40, 0.40, 2, 0.55),
+    (0.95, 0.60, 0, 0.4),
+    (0.20, 0.75, 1, 0.25),
+    (0.65, 0.92, 2, 0.55),
+  ];
+  static final Paint _cloudPaint = Paint()..filterQuality = FilterQuality.low;
+
+  // Destellos (siempre, como en la portada) y estrellas (de noche): x e y
+  // relativas, tamaño y fase, fijos
+  static final List<(double, double, double, double)> _sparkles = () {
+    final r = Random(5);
+    return [for (var i = 0; i < 10; i++) (r.nextDouble(), r.nextDouble(), 3.5 + r.nextDouble() * 3, r.nextDouble() * 2 * pi)];
+  }();
+  static final List<(double, double, double, double)> _stars = () {
+    final r = Random(42);
+    return [for (var i = 0; i < 35; i++) (r.nextDouble(), r.nextDouble(), 0.5 + r.nextDouble() * 1.2, r.nextDouble() * 2 * pi)];
+  }();
+  static final Paint _sparklePaint = Paint();
+  static final Paint _starPaint = Paint();
+
+  static Future<ui.Image> _cloudTexture(int i) {
+    final (w, h) = _cloudSizes[i];
+    return SpriteCache.getOrCreate('jump_cloud|$i', w, h, (canvas) => _paintCloud(canvas, w, h));
+  }
+
+  // Nube plana de la portada: bultos blancos con la base en sombra azulada,
+  // sin contorno
+  static void _paintCloud(Canvas c, double w, double h) {
+    final path = Path()
+      ..addRRect(RRect.fromLTRBR(2, h * 0.5, w - 2, h - 2, Radius.circular(h * 0.25)))
+      ..addOval(Rect.fromCircle(center: Offset(w * 0.3, h * 0.55), radius: h * 0.3))
+      ..addOval(Rect.fromCircle(center: Offset(w * 0.52, h * 0.42), radius: h * 0.38))
+      ..addOval(Rect.fromCircle(center: Offset(w * 0.74, h * 0.58), radius: h * 0.26));
+    c.drawPath(path, Paint()..color = const Color(0xFFCFE8F8));
+    c.save();
+    c.clipPath(path);
+    c.drawPath(path.shift(Offset(0, -h * 0.12)), Paint()..color = Colors.white);
+    c.restore();
+  }
+
+  @override
+  Future<void> onLoad() async {
+    _clouds = await Future.wait([for (var i = 0; i < _cloudSizes.length; i++) _cloudTexture(i)]);
+  }
 
   @override
   void update(double dt) {
@@ -220,55 +308,60 @@ class ParallaxSky extends PositionComponent with HasGameReference<ToiletJumpFlam
 
   @override
   void render(Canvas canvas) {
-    final camY = game.cameraComponent.viewfinder.position.y;
-    final heightClimbed = -camY;
-    final rectWidth = game.size.x + 500;
-    final rectHeight = game.size.y + 500;
+    final double camY = game.cameraComponent.viewfinder.position.y;
+    final double height = -camY; // altura subida
+    final double w = game.size.x;
+    final double sh = game.size.y;
+    final double top = camY - sh / 2; // borde de arriba de la pantalla
 
-    final bucket = (heightClimbed / 40.0).floor();
-    if (_skyShader == null || bucket != _shaderBucket) {
+    final int bucket = (height / 40.0).floor();
+    if (bucket != _shaderBucket || sh != _shaderScreenHeight) {
       _shaderBucket = bucket;
-
-      Color skyTop;
-      Color skyBottom;
-
-      if (heightClimbed < 2000) {
-        final t = (heightClimbed / 2000.0).clamp(0.0, 1.0);
-        skyTop = Color.lerp(const Color(0xFF1E2836), const Color(0xFF0D1017), t)!;
-        skyBottom = Color.lerp(const Color(0xFFE28A3B), const Color(0xFF1A1B24), t)!;
-      } else if (heightClimbed < 5000) {
-        final t = ((heightClimbed - 2000.0) / 3000.0).clamp(0.0, 1.0);
-        skyTop = Color.lerp(const Color(0xFF0D1017), const Color(0xFF020202), t)!;
-        skyBottom = Color.lerp(const Color(0xFF1A1B24), const Color(0xFF050505), t)!;
-      } else {
-        skyTop = const Color(0xFF010101);
-        skyBottom = const Color(0xFF030303);
-      }
-
-      _skyShader = ui.Gradient.linear(
-        Offset(0, -rectHeight / 2),
-        Offset(0, rectHeight / 2),
-        [skyTop, skyBottom],
-      );
+      _shaderScreenHeight = sh;
+      final (skyTop, skyBottom) = skyColors(height);
+      _skyPaint.shader = ui.Gradient.linear(Offset(0, -sh / 2), Offset(0, sh / 2), [skyTop, skyBottom]);
     }
 
-    // Draw sky based on viewport bounds (shader en coordenadas locales)
+    // Cielo, con margen por los lados (shader en coordenadas locales)
     canvas.save();
-    canvas.translate(game.size.x / 2, camY);
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: rectWidth, height: rectHeight),
-      Paint()..shader = _skyShader,
-    );
+    canvas.translate(w / 2, camY);
+    canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: w + 500, height: sh + 500), _skyPaint);
     canvas.restore();
 
-    // Draw stars
-    final starsRand = Random(42);
-    for (int i = 0; i < 35; i++) {
-      double sx = (starsRand.nextDouble() * game.size.x * 3) - game.size.x;
-      double sy = camY - game.size.y / 2 + (starsRand.nextDouble() * game.size.y);
-      double size = 0.5 + starsRand.nextDouble() * 1.5;
-      double opacity = 0.3 + 0.7 * sin(_twinkleTime * 3.0 + i).abs();
-      canvas.drawCircle(Offset(sx, sy), size, Paint()..color = Colors.white.withAlpha((opacity * 255).toInt()));
+    // Estrellas, casi quietas (parallax muy lento)
+    final double starAlpha = starOpacity(height);
+    if (starAlpha > 0) {
+      final double span = sh + 40;
+      for (final (fx, fy, r, phase) in _stars) {
+        final double twinkle = 0.45 + 0.55 * sin(_twinkleTime * 3.0 + phase).abs();
+        _starPaint.color = Colors.white.withAlpha((255 * starAlpha * twinkle).toInt());
+        canvas.drawCircle(Offset(fx * w, top + (fy * span + height * 0.05) % span - 20), r, _starPaint);
+      }
+    }
+
+    // Nubes: bajan más despacio que las plataformas al subir (parallax)
+    final double cloudAlpha = cloudOpacity(height);
+    if (cloudAlpha > 0 && _clouds.isNotEmpty) {
+      _cloudPaint.color = Colors.white.withAlpha((255 * cloudAlpha).toInt());
+      final double span = sh + 200;
+      for (final (fx, fy, shape, parallax) in _cloudSpots) {
+        final (cw, ch) = _cloudSizes[shape];
+        final double y = (fy * span + height * parallax) % span - 100;
+        SpriteCache.draw(canvas, _clouds[shape], Offset(fx * (w + cw) - cw, top + y - ch / 2), _cloudPaint);
+      }
+    }
+
+    // Destellos que titilan
+    final double span = sh + 40;
+    for (final (fx, fy, r, phase) in _sparkles) {
+      final double a = 0.5 + 0.5 * sin(_twinkleTime * 2.5 + phase);
+      _sparklePaint.color = Colors.white.withAlpha((90 + 160 * a).toInt());
+      PoopSkinDrawer.drawSparkle(
+        canvas,
+        Offset(fx * w, top + (fy * span + height * 0.1) % span - 20),
+        r * (0.6 + 0.4 * a),
+        _sparklePaint,
+      );
     }
   }
 }
