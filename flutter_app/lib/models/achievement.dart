@@ -626,6 +626,19 @@ class Achievement {
   static int kcoinsWithBuff(int earned, AchievementCategory? category) =>
       category == AchievementCategory.streaks ? (earned * 1.25).round() : earned;
 
+  /// Logro que gana una partida del minijuego [gameKey] (la clave de sus
+  /// récords: 'caca_catch', 'flappy_poop', 'toilet_jump', 'poop_invaders')
+  /// terminada con [score] puntos, o null si no llega. En Toilet Jump la
+  /// puntuación es la altura. Vencer al Virus Supremo (invaders_champion) va
+  /// aparte, por el callback onVirusDefeated.
+  static String? gameAchievementFor(String gameKey, int score) => switch (gameKey) {
+        'caca_catch' when score > 50 => 'high_scorer',
+        'flappy_poop' when score >= 25 => 'flappy_expert',
+        'toilet_jump' when score >= 1000 => 'jump_master',
+        'poop_invaders' when score > 100 => 'invaders_expert',
+        _ => null,
+      };
+
   static String getBuffDescription(AchievementCategory? category) {
     if (category == null) return 'Sin poder activo.';
     switch (category) {
