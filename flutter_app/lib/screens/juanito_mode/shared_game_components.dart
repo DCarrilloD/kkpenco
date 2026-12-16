@@ -615,3 +615,59 @@ class PoopSkinDrawer {
     canvas.drawPath(_sparklePath, paint);
   }
 }
+
+/// Bacteria de los minijuegos (Caca Catch y Toilet Jump), con el estilo de
+/// las portadas: morada, con pinchos que ondulan y cara de enfado. Se pinta
+/// en cada frame, centrada en el origen; Paints y Path fijos (REN-4)
+class BacteriaDrawer {
+  /// Radio del cuerpo, sin los pinchos (llegan hasta unos 18)
+  static const double bodyRadius = 12;
+
+  static final Paint _bodyPaint = Paint()..color = GamePalette.bacteria;
+  static final Paint _shadePaint = Paint()..color = GamePalette.bacteriaShade;
+  static final Paint _outlinePaint = Paint()
+    ..color = GamePalette.bacteriaOutline
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.8
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+  static final Paint _thinPaint = Paint()
+    ..color = GamePalette.bacteriaOutline
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.2
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+  static final Paint _eyeWhitePaint = Paint()..color = Colors.white;
+  static final Paint _pupilPaint = Paint()..color = GamePalette.eye;
+  static final Path _path = Path();
+
+  static void draw(Canvas c, double time) {
+    const double half = bodyRadius;
+    const int points = 10;
+    _path.reset();
+    for (int i = 0; i < points; i++) {
+      final double angle = i * 2 * pi / points;
+      final double wave = sin(time * 10.0 + i) * 2.5;
+      final double r = half + (i.isEven ? 4.0 + wave : -1.5);
+      final double px = cos(angle) * r;
+      final double py = sin(angle) * r;
+      if (i == 0) {
+        _path.moveTo(px, py);
+      } else {
+        _path.lineTo(px, py);
+      }
+    }
+    _path.close();
+    c.drawPath(_path, _shadePaint);
+    c.drawCircle(const Offset(-1.5, -1.5), half * 0.82, _bodyPaint);
+    c.drawPath(_path, _outlinePaint);
+    for (final side in const [-1.0, 1.0]) {
+      final eye = Offset(4.2 * side, -1.5);
+      c.drawCircle(eye, 3.6, _eyeWhitePaint);
+      c.drawCircle(eye, 3.6, _thinPaint);
+      c.drawCircle(eye + Offset(-0.6 * side, 0.8), 1.7, _pupilPaint);
+      c.drawLine(Offset(7.5 * side, -7), Offset(2 * side, -4.6), _outlinePaint);
+    }
+    c.drawArc(Rect.fromCenter(center: const Offset(0, 6.5), width: 7, height: 4.5), pi * 1.15, pi * 0.7, false, _thinPaint);
+  }
+}

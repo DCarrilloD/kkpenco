@@ -27,6 +27,16 @@ abstract final class GamePalette {
   static const Color balloonShade = Color(0xFFB91C1C);
   static const Color balloon = Color(0xFFEF4444);
 
+  // Plataformas de Toilet Jump: tonos (sombra, base, luz) por tipo
+  static const Color platformOutline = Color(0xFF1E293B);
+  static const (Color, Color, Color) platformNormal = (Color(0xFF16A34A), Color(0xFF4ADE80), Color(0xFFBBF7D0));
+  static const (Color, Color, Color) platformMoving = (Color(0xFF2563EB), Color(0xFF60A5FA), Color(0xFFBFDBFE));
+  static const (Color, Color, Color) platformFragile = (Color(0xFF8B5A2B), Color(0xFFC08A5A), Color(0xFFE7C9A0));
+  static const (Color, Color, Color) platformSuper = (Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFFECACA));
+  static const Color platformCrack = Color(0xFF5B3A1E);
+  static const Color springMetal = Color(0xFFCBD5E1);
+  static const Color springMetalShade = Color(0xFF94A3B8);
+
   // Váter de Caca Catch
   static const Color toiletOutline = Color(0xFF334155);
   static const Color toiletShade = Color(0xFFCBD5E1);

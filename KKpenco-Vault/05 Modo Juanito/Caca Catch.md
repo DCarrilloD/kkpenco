@@ -34,7 +34,7 @@ Desde el PR del 2026-12-16, con el estilo de la portada y los colores de `GamePa
 - **`FallingItem`:**
   - La caca común (`PoopSkinDrawer`) con la skin equipada y sus efectos en vivo, y la dorada en oro.
   - Rollo, jabón, lata y bomba en texturas por tipo (`textureKey`), que se preparan al cargar (`preload`). La mecha de la bomba chisporrotea.
-  - La bacteria ondula y se pinta en cada frame; los demás se balancean al caer.
+  - La bacteria (`BacteriaDrawer`, compartida con Toilet Jump) ondula y se pinta en cada frame; los demás se balancean al caer.
   - Lo bueno que atrapa el váter se hunde en el agua y encoge (`swallow`, 0,14 s): puntúa al tocar el asiento y desde entonces ya no choca. Lo malo desaparece al momento.
 - Sin `Paint`, degradados ni desenfoques creados en cada frame (REN-4).
 - Tests en `test/caca_catch_items_test.dart`, `caca_catch_toilet_test.dart` y `caca_catch_background_test.dart`.

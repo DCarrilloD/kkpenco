@@ -7,7 +7,7 @@ import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../game_palette.dart';
-import '../shared_game_components.dart' show GameAudio, FloatingTextComponent, PoopBlink, PoopSkinDrawer;
+import '../shared_game_components.dart' show BacteriaDrawer, GameAudio, FloatingTextComponent, PoopBlink, PoopSkinDrawer;
 import '../../../models/achievement.dart';
 import 'sprite_rasterizer.dart';
 
@@ -795,17 +795,10 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
     ..strokeCap = StrokeCap.round;
 
   static final Paint _outline = _stroke(GamePalette.itemOutline, 1.8);
-  static final Paint _bacteriaPaint = _fill(GamePalette.bacteria);
-  static final Paint _bacteriaShadePaint = _fill(GamePalette.bacteriaShade);
-  static final Paint _bacteriaOutlinePaint = _stroke(GamePalette.bacteriaOutline, 1.8);
-  static final Paint _bacteriaThinPaint = _stroke(GamePalette.bacteriaOutline, 1.2);
-  static final Paint _eyeWhitePaint = _fill(Colors.white);
-  static final Paint _pupilPaint = _fill(GamePalette.eye);
   static final Paint _goldGlowPaint = _fill(GamePalette.goldGlow);
   static final Paint _twinklePaint = _fill(Colors.white);
   static final Paint _sparkPaint = _fill(GamePalette.spark);
   static final Paint _sparkCorePaint = _fill(Colors.white);
-  static final Path _bacteriaPath = Path();
 
   // Punta de la mecha en la textura de la bomba
   static const Offset _fuseTip = Offset(4, -20);
@@ -821,7 +814,7 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
       canvas.scale(shrink, shrink);
     }
     if (type == CatchItemType.bacteria) {
-      _drawBacteria(canvas, age);
+      BacteriaDrawer.draw(canvas, age);
     } else {
       canvas.rotate(swayAngle(age, _swayPhase));
       if (type == CatchItemType.goldenPoop) {
@@ -943,36 +936,5 @@ class FallingItem extends PositionComponent with HasGameReference<CacaCatchFlame
       ..moveTo(0, -12)
       ..quadraticBezierTo(6, -15, _fuseTip.dx, _fuseTip.dy);
     c.drawPath(fuse, _stroke(GamePalette.fuse, 2.2));
-  }
-
-  // Bacteria: cuerpo con pinchos que ondulan, ojos enfadados y boca torcida
-  static void _drawBacteria(Canvas c, double age) {
-    const double half = 12;
-    const int points = 10;
-    _bacteriaPath.reset();
-    for (int i = 0; i < points; i++) {
-      final double angle = i * 2 * pi / points;
-      final double wave = sin(age * 10.0 + i) * 2.5;
-      final double r = half + (i.isEven ? 4.0 + wave : -1.5);
-      final double px = cos(angle) * r;
-      final double py = sin(angle) * r;
-      if (i == 0) {
-        _bacteriaPath.moveTo(px, py);
-      } else {
-        _bacteriaPath.lineTo(px, py);
-      }
-    }
-    _bacteriaPath.close();
-    c.drawPath(_bacteriaPath, _bacteriaShadePaint);
-    c.drawCircle(const Offset(-1.5, -1.5), half * 0.82, _bacteriaPaint);
-    c.drawPath(_bacteriaPath, _bacteriaOutlinePaint);
-    for (final side in const [-1.0, 1.0]) {
-      final eye = Offset(4.2 * side, -1.5);
-      c.drawCircle(eye, 3.6, _eyeWhitePaint);
-      c.drawCircle(eye, 3.6, _bacteriaThinPaint);
-      c.drawCircle(eye + Offset(-0.6 * side, 0.8), 1.7, _pupilPaint);
-      c.drawLine(Offset(7.5 * side, -7), Offset(2 * side, -4.6), _bacteriaOutlinePaint);
-    }
-    c.drawArc(Rect.fromCenter(center: const Offset(0, 6.5), width: 7, height: 4.5), pi * 1.15, pi * 0.7, false, _bacteriaThinPaint);
   }
 }

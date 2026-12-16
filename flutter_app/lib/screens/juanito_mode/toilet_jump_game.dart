@@ -122,13 +122,18 @@ class _ToiletJumpGameState extends State<ToiletJumpGame> {
           left: 0,
           right: 0,
           child: Center(
-            child: Text(
-              'ALTURA · NIVEL $_level',
-              style: TextStyle(
-                color: Colors.orangeAccent[100],
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                shadows: const [Shadow(color: Colors.black, blurRadius: 4, offset: Offset(2, 2))],
+            // Fondo oscuro: el cielo de día, como el de la portada, es claro
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(color: Colors.black.withAlpha(150), borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                'ALTURA · NIVEL $_level',
+                style: TextStyle(
+                  color: Colors.orangeAccent[100],
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  shadows: const [Shadow(color: Colors.black, blurRadius: 4, offset: Offset(2, 2))],
+                ),
               ),
             ),
           ),
