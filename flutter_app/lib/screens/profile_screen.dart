@@ -1,17 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:csv/csv.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../utils/error_messages.dart';
+import '../utils/share_file.dart';
 import '../utils/text_limits.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
@@ -196,7 +194,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _editProfile(BuildContext context, String currentName) async {
     final TextEditingController nameController = TextEditingController(text: currentName);
-    File? selectedImage;
+    Uint8List? selectedImage;
     bool isEditing = false;
 
     await showModalBottomSheet<void>(
@@ -227,8 +225,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final picker = ImagePicker();
                         final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
                         if (pickedFile != null) {
+                          final bytes = await pickedFile.readAsBytes();
+                          if (!ctx.mounted) return;
                           setModalState(() {
-                            selectedImage = File(pickedFile.path);
+                            selectedImage = bytes;
                           });
                         }
                       } catch (e) {
@@ -244,7 +244,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       radius: 40,
                       backgroundColor: Colors.brown[700],
                       backgroundImage: selectedImage != null 
-                          ? FileImage(selectedImage!) 
+                          ? MemoryImage(selectedImage!)
                           : (_authService.currentUser?.photoURL != null ? CachedNetworkImageProvider(_authService.currentUser!.photoURL!) : null) as ImageProvider?,
                       child: selectedImage == null && _authService.currentUser?.photoURL == null
                           ? const Icon(Icons.camera_alt, color: Colors.white, size: 30)
@@ -430,18 +430,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // Convertir a cadena CSV
       String csvData = const CsvEncoder().convert(rows);
 
-      // Guardar localmente de forma temporal
-      final directory = await getTemporaryDirectory();
-      final path = "${directory.path}/kk_logs.csv";
-      final file = File(path);
-      await file.writeAsString(csvData);
-
       // Compartir archivo
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(path)],
-          text: 'Exportación de Logs de KKpenco 💩',
-        ),
+      await shareFile(
+        utf8.encode(csvData),
+        name: 'kk_logs.csv',
+        mimeType: 'text/csv',
+        text: 'Exportación de Logs de KKpenco 💩',
       );
 
     } catch (e) {
@@ -495,18 +489,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       String jsonString = jsonEncode(list);
 
-      // Guardar localmente de forma temporal
-      final directory = await getTemporaryDirectory();
-      final path = "${directory.path}/kk_backup.json";
-      final file = File(path);
-      await file.writeAsString(jsonString);
-
       // Compartir archivo
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(path)],
-          text: 'Copia de Seguridad de KKpenco 💩',
-        ),
+      await shareFile(
+        utf8.encode(jsonString),
+        name: 'kk_backup.json',
+        mimeType: 'application/json',
+        text: 'Copia de Seguridad de KKpenco 💩',
       );
 
     } catch (e) {
@@ -537,18 +525,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
+        withData: true, // en web no hay ruta, solo el contenido
       );
 
-      if (result == null || result.files.single.path == null) {
+      final bytes = result?.files.single.bytes;
+      if (bytes == null) {
         setState(() {
           _isLoading = false;
         });
         return;
       }
 
-      final file = File(result.files.single.path!);
-      final content = await file.readAsString();
-      final decoded = jsonDecode(content) as List<dynamic>;
+      final decoded = jsonDecode(utf8.decode(bytes)) as List<dynamic>;
 
       final user = _authService.currentUser;
       if (user == null) throw Exception("Usuario no autenticado");
@@ -779,14 +767,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onEditProfile: () => _editProfile(context, user.displayName),
             ),
             const SizedBox(height: 20),
-            _SettingsTile(
-              icon: Icons.fingerprint_rounded,
-              title: 'Seguridad Biométrica',
-              subtitle: 'Activar FaceID / Huella Dactilar',
-              value: _biometricsEnabled,
-              onChanged: _toggleBiometrics,
-            ),
-            const SizedBox(height: 20),
+            if (_authService.supportsBiometrics) ...[
+              _SettingsTile(
+                icon: Icons.fingerprint_rounded,
+                title: 'Seguridad Biométrica',
+                subtitle: 'Activar FaceID / Huella Dactilar',
+                value: _biometricsEnabled,
+                onChanged: _toggleBiometrics,
+              ),
+              const SizedBox(height: 20),
+            ],
             _SettingsTile(
               icon: Icons.autorenew_rounded,
               title: 'Autolocalizar al Iniciar',
