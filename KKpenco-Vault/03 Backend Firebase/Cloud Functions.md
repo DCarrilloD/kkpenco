@@ -6,8 +6,8 @@ aliases: [functions/index.js, Functions]
 
 `flutter_app/functions/index.js` (~700 líneas). **Node 22**, `firebase-functions` 7.2.5 (solo APIs **v2**) y `firebase-admin` 12. Se despliegan en **us-central1** (la región por defecto) y requieren el plan **Blaze** (activo).
 
-> [!warning] Sin desplegar
-> En producción solo están las cinco primeras de la tabla, en su versión anterior a las fases. Las demás, y los cambios de las fases 3-4, esperan al despliegue en orden: ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
+> [!warning] Falta `checkWhitelist`
+> El 2026-12-16 se desplegaron todas las de la tabla salvo `checkWhitelist`, que espera a que el proyecto pase a Identity Platform: ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 
 ## Funciones
 

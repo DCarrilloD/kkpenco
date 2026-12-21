@@ -34,7 +34,7 @@ stateDiagram-v2
 > - Los duelos `pending` caducan: la misma Function los borra a los 7 días.
 > - Borrar una KK **resta** su punto en los duelos activos (`revertEventPoint`).
 >
-> La Function está **sin desplegar**. Ver [[Cloud Functions]].
+> La Function está desplegada desde el 2026-12-16. Ver [[Cloud Functions]].
 
 ## Empujones (nudges)
 - `sendNudge(targetUid, name, streak)`: publica un mensaje de sistema, «¡X le ha dado un empujón a Y para que no pierda su racha de N días!».

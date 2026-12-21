@@ -6,8 +6,8 @@ aliases: [firestore.rules, storage.rules, Reglas]
 
 `flutter_app/firestore.rules` (~230 líneas) y `flutter_app/storage.rules`. La Fase 4 endureció las de Firestore (SEG-2, SEG-3, SEG-4 y SEG-5).
 
-> [!warning] Sin desplegar
-> En producción siguen las reglas anteriores a las fases (sin `private` ni límites). Hay que desplegarlas **antes** de publicar un APK nuevo: con las reglas viejas no se puede escribir `users/{uid}/private`, así que el registro fallaría. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
+> [!success] Desplegadas el 2026-12-16
+> Estas reglas están en producción desde el 2026-12-16, antes de repartir el APK nuevo como pedía el orden: con las reglas viejas no se podía escribir `users/{uid}/private`. Los APK anteriores pueden fallar al guardar algunos datos. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 
 Tienen 46 tests contra el emulador en `rules_tests/firestore.test.js`. Ver [[Tests]].
 
