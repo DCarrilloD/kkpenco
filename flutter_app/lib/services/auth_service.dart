@@ -386,17 +386,29 @@ class AuthService {
   /// esté bien. Como tracker/chat/duelos graban el nombre de cada registro
   /// leyendo directamente displayName (no username), ese desajuste se traduce
   /// en registros nuevos guardados para siempre como "Sin Nombre".
+  ///
+  /// Al revés, si al perfil le falta el username (en julio de 2026 el token
+  /// FCM podía crear el doc antes que el registro, sin nombre), lo completa
+  /// con el de Auth: sin él, el ranking lo muestra como "Sin Nombre".
   Future<void> syncDisplayNameFromFirestore() async {
     if (useMockData) return;
     try {
       final user = _auth.currentUser;
       if (user == null) return;
-      if (user.displayName != null && user.displayName!.trim().isNotEmpty) return;
+      final authName = user.displayName?.trim() ?? '';
 
-      final doc = await _db.collection('users').doc(user.uid).get();
-      final username = doc.data()?['username'] as String?;
-      if (username != null && username.trim().isNotEmpty) {
+      final docRef = _db.collection('users').doc(user.uid);
+      final doc = await docRef.get();
+      // Sin doc, lo está creando el registro: no adelantarse
+      if (!doc.exists) return;
+      final username = (doc.data()?['username'] as String?)?.trim() ?? '';
+
+      if (authName.isEmpty && username.isNotEmpty) {
         await user.updateDisplayName(username);
+      } else if (username.isEmpty && authName.isNotEmpty) {
+        await docRef.update({
+          'username': authName.characters.take(maxUsernameLength).toString(),
+        });
       }
     } catch (e) {
       debugPrint('Error sincronizando displayName con Firestore: $e');
