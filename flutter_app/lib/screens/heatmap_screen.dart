@@ -4,10 +4,16 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
 import '../models/event.dart';
 import '../utils/rate_limiter.dart';
+
+// CARTO exige una API key desde 2026-09-25. No está en git: se pasa al compilar
+// con --dart-define-from-file=dart_defines.json. Sin ella, el fondo del mapa
+// sale con el aviso «API KEY REQUIRED».
+const _cartoApiKey = String.fromEnvironment('CARTO_API_KEY');
 
 class HeatmapScreen extends StatefulWidget {
   const HeatmapScreen({super.key});
@@ -391,6 +397,31 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     );
   }
 
+  // Capa de tiles del mapa (CARTO Dark Matter)
+  Widget _buildTileLayer() {
+    return TileLayer(
+      urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=$_cartoApiKey',
+      subdomains: const ['a', 'b', 'c', 'd'],
+      userAgentPackageName: 'com.kkpenco.app',
+    );
+  }
+
+  // Crédito obligatorio de OpenStreetMap y CARTO. Arriba, para que no lo tapen
+  // las tarjetas de territorio y país.
+  Widget _buildAttribution() {
+    return SimpleAttributionLayer.singleLink(
+      text: '© OpenStreetMap contributors, © CARTO',
+      alignment: Alignment.topRight,
+      backgroundColor: Colors.black54,
+      foregroundColor: Colors.white70,
+      textStyle: const TextStyle(fontSize: 11),
+      onTap: () => launchUrl(
+        Uri.parse('https://carto.com/attribution/'),
+        mode: LaunchMode.externalApplication,
+      ),
+    );
+  }
+
   // PESTAÑA 1: Calor local y zonas de dominio
   Widget _buildLocalHeatmapTab(String currentUserId) {
     return Stack(
@@ -404,12 +435,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             minZoom: 3.0,
           ),
           children: [
-            // Capa de tiles del mapa (CartoDB Dark Matter)
-            TileLayer(
-              urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-              subdomains: const ['a', 'b', 'c', 'd'],
-              userAgentPackageName: 'com.kkpenco.app',
-            ),
+            _buildTileLayer(),
 
             // Capa de Calor
             CircleLayer(
@@ -470,6 +496,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                 );
               }).toList(),
             ),
+            _buildAttribution(),
           ],
         ),
 
@@ -507,11 +534,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                   minZoom: 1.0,
                 ),
                 children: [
-                  TileLayer(
-                    urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                    subdomains: const ['a', 'b', 'c', 'd'],
-                    userAgentPackageName: 'com.kkpenco.app',
-                  ),
+                  _buildTileLayer(),
                   MarkerLayer(
                     markers: _countries.map((country) {
                       final isMeLeader = country.leaderId == currentUserId;
@@ -574,6 +597,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       );
                     }).toList(),
                   ),
+                  _buildAttribution(),
                 ],
               ),
               if (_selectedCountry != null)

@@ -17,9 +17,11 @@ Los tests de reglas y de Cloud Functions van aparte, con los emuladores: ver [[T
 
 ## Release Android
 ```bash
-flutter build apk --release              # APK (lo que genera la CI)
-flutter build appbundle --release        # AAB para Play Console
+flutter build apk --release --dart-define-from-file=dart_defines.json        # APK
+flutter build appbundle --release --dart-define-from-file=dart_defines.json  # AAB para Play Console
 ```
+- **Key del mapa:** `flutter_app/dart_defines.json` (en `.gitignore`, solo en local, porque el repo es público) contiene `{"CARTO_API_KEY": "…"}`. Sin ella la app compila igual, pero el fondo del [[Mapa de calor y conquista mundial]] sale con el aviso «API KEY REQUIRED».
+- **El APK de la CI no sirve para repartir:** va firmado con la clave debug del runner, que no está registrada en Firebase (falla el login con Google), y no lleva la key del mapa.
 - La versión sale de `pubspec.yaml` (`version: X.Y.Z+N`). Cada release lleva su propio commit, `chore(release): version …`.
 - En la raíz quedan los `.aab` subidos: `5.2.3+11`, `5.3.0+12` y `5.4.0+13`. Están ignorados por git.
 - **Firma:** `android/key.properties` + `android/app/kkpenco-key.jks`. Los dos están en `.gitignore` y solo existen en local. Ver [[Configuración Android y firma]].
