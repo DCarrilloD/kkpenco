@@ -15,7 +15,7 @@ KKpenco/
 ├── kkpenco-5.x.x+N.aab           # bundles de release para Play (ignorados por git)
 ├── recursos/                     # imágenes de marca, icono de Play (en .gitignore)
 └── flutter_app/
-    ├── pubspec.yaml              # versión 5.4.4+17
+    ├── pubspec.yaml              # versión 5.4.4+20
     ├── lib/
     │   ├── main.dart             # arranque, AuthWrapper, navegación, callback de widgets
     │   ├── firebase_options.dart # config FlutterFire (android + web)

@@ -3,7 +3,7 @@ description: A modern Flutter mobile application rewriting the Antigravity Flet 
 
 publish_to: 'none'
 
-version: 5.4.4+17
+version: 5.4.4+20
 
 environment:
   # firebase_core 5 y firebase_messaging 17 exigen Dart 3.12 (Flutter 3.44)
