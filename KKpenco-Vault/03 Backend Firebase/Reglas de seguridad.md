@@ -9,8 +9,7 @@ aliases: [firestore.rules, storage.rules, Reglas]
 > [!success] Desplegadas el 2026-12-16
 > Estas reglas están en producción desde el 2026-12-16, antes de repartir el APK nuevo como pedía el orden: con las reglas viejas no se podía escribir `users/{uid}/private`. Los APK anteriores pueden fallar al guardar algunos datos. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 
-> [!warning] Sin desplegar: `reports` (2026-12-23)
-> El bloque de la colección `reports` es posterior a ese despliegue. Hasta desplegarlo, denunciar falla con un error de permisos.
+El bloque de la colección `reports` se desplegó el 2026-12-23.
 
 Tienen 51 tests contra el emulador en `rules_tests/firestore.test.js`. Ver [[Tests]].
 

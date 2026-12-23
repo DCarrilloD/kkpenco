@@ -64,9 +64,9 @@ Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicier
 8. Restringir la API key por paquete y SHA-1 en Google Cloud (SEG-9, manual).
 
 ### Requisitos de Google Play (2026-12-23)
-Desplegar **antes** de repartir la app nueva. Con las reglas de producción, bloquear y aceptar los términos funcionan, pero denunciar falla; y sin las Functions nuevas siguen llegando los avisos de los bloqueados:
-1. ⏳ `firebase deploy --only firestore:rules` (colección `reports`).
-2. ⏳ `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
+Tenía que ir **antes** de repartir la app nueva: con las reglas anteriores denunciar fallaba, y con las Functions anteriores seguían llegando los avisos de los bloqueados.
+1. ✅ (2026-12-23) `firebase deploy --only firestore:rules` (colección `reports`).
+2. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
 3. ⏳ Asignar un admin: sin él nadie puede leer las denuncias.
 
 Lo que falta para publicar está en [[Pendientes, riesgos y hallazgos#Pendientes para publicar en Google Play]].
