@@ -38,6 +38,24 @@ void main() {
       expect(await admin.isAdminUser('otro_uid'), isFalse);
     });
 
+    test('borrar una cuenta exige que exista y que no sea la propia', () async {
+      email = 'admin@kkpenco.com';
+      await admin.deleteUserAccount(' Amigo@KKpenco.com ');
+      expect(
+        (await admin.getAuthorizedEmails().first).map((e) => e['email']),
+        ['admin@kkpenco.com'],
+      );
+
+      await expectLater(
+        admin.deleteUserAccount('amigo@kkpenco.com'),
+        throwsA(predicate((e) => e.toString().contains('No hay ninguna cuenta'))),
+      );
+      await expectLater(
+        admin.deleteUserAccount('admin@kkpenco.com'),
+        throwsA(predicate((e) => e.toString().contains('Esa es tu cuenta'))),
+      );
+    });
+
     test('autorizar normaliza el correo, avisa del stream y no admite repetidos ni vacíos', () async {
       final emisiones = <List<Map<String, dynamic>>>[];
       final sub = admin.getAuthorizedEmails().listen(emisiones.add);

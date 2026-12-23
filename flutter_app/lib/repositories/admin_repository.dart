@@ -25,6 +25,11 @@ abstract class AdminRepository {
   /// todos a su doc privado y redondea a ~1 km las coordenadas antiguas.
   /// Devuelve cuántos usuarios, eventos y mensajes cambió, y los fallos.
   Future<Map<String, int>> migratePrivacy();
+
+  /// Borra la cuenta que entra con [email] y todos sus datos (solo admin), y
+  /// saca el correo de la lista blanca. Lanza una `Exception` con el motivo si
+  /// no hay ninguna cuenta con ese correo o si es la propia.
+  Future<void> deleteUserAccount(String email);
 }
 
 /// El correo tal como se guarda en la lista blanca (el id del doc).

@@ -23,7 +23,7 @@ El constructor activa la persistencia offline de Firestore (una sola vez) y, en 
 | **`EconomyRepository`** | `getUserZenProfile`, `addKcoins`, `grantChatReward` (tope diario), `buySkin`, `buyPowerup`, `consumePowerup`, `equipSkin`, `unlockAchievement` |
 | **`ChatRepository`** | `getChatMessages({limit: 50})`, `sendChatMessage`, `deleteChatMessage`, `reactToMessage`, `setTypingStatus`, `getTypingUsers` |
 | **`DuelRepository`** | `getActiveDuels`, `sendDuelChallenge`, `acceptDuelChallenge`, `sendNudge`, `scoreNewEvent`, `revertEventPoint` |
-| **`AdminRepository`** | `isAdminUser`, `getAuthorizedEmails`, `authorizeEmail`, `revokeEmail`, `migratePrivacy` |
+| **`AdminRepository`** | `isAdminUser`, `getAuthorizedEmails`, `authorizeEmail`, `revokeEmail`, `migratePrivacy`, `deleteUserAccount` |
 | **`ProfileRepository`** | `getUserData`, `updateUserTitle`, `saveFcmToken`, `clearFcmToken`, `getNotificationPrefs`, `updateNotificationPrefs`, `hasAcceptedTerms`, `acceptTerms` |
 | **`ModerationRepository`** | `getBlockedUsers`, `blockUser`, `unblockUser`, `sendReport`, `getReports`, `dismissReport` |
 | **Solo en la fachada** | `getRecentGroupEvents` (caché), `invalidateGroupEventsCache`, `deleteAllUserData` (solo mock), `defaultNotifPrefs` |

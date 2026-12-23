@@ -126,6 +126,8 @@ class DatabaseService {
 
   Future<Map<String, int>> migratePrivacy() => _admin.migratePrivacy();
 
+  Future<void> deleteUserAccount(String email) => _admin.deleteUserAccount(email);
+
   // REN-3: el heatmap y el panel de estadísticas comparten una caché en
   // memoria de los eventos recientes del grupo. Antes cada apertura leía
   // 1500-2000 docs; ahora una lectura sirve a ambas pantallas durante

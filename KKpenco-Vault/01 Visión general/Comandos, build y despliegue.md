@@ -10,7 +10,7 @@ flutter pub get                          # instalar dependencias
 flutter run -d windows                   # Windows → modo mock automático, sin Firebase
 flutter run                              # Android (dispositivo/emulador) → Firebase real
 flutter analyze                          # lint (flutter_lints 6 + strict-casts/inference/raw-types)
-flutter test                             # 221 tests, todos en modo mock
+flutter test                             # 223 tests, todos en modo mock
 flutter test test/admin_logic_test.dart  # un solo fichero
 ```
 Los tests de reglas y de Cloud Functions van aparte, con los emuladores: ver [[Tests]].
@@ -67,7 +67,8 @@ Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicier
 Tenía que ir **antes** de repartir la app nueva: con las reglas anteriores denunciar fallaba, y con las Functions anteriores seguían llegando los avisos de los bloqueados.
 1. ✅ (2026-12-23) `firebase deploy --only firestore:rules` (colección `reports`).
 2. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
-3. ⏳ Asignar un admin: sin él nadie puede leer las denuncias.
+3. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:deleteUserAccount` (borrar cuentas desde el panel, y sacar el correo de la lista blanca al borrar).
+4. ⏳ Asignar un admin: sin él nadie puede leer las denuncias ni borrar cuentas ajenas.
 
 Lo que falta para publicar está en [[Pendientes, riesgos y hallazgos#Pendientes para publicar en Google Play]].
 
