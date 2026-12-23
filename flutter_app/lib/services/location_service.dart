@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:geolocator/geolocator.dart';
 
 import 'auth_service.dart'; // Para leer useMockData
@@ -44,8 +46,9 @@ class LocationService {
   }
 
   /// La posición que pide el usuario: pide el permiso si hace falta. Lanza una
-  /// `Exception` con el motivo, en español, si el GPS está apagado o no hay
-  /// permiso.
+  /// `Exception` con el motivo, en español, si el GPS está apagado, no hay
+  /// permiso o tarda demasiado. No hay plan B por IP: quien niega el permiso no
+  /// quiere que se le localice (y Google Play no lo permite).
   Future<Coordinates> current() async {
     if (useMockData) {
       await Future<void>.delayed(const Duration(milliseconds: 1000));
@@ -72,12 +75,16 @@ class LocationService {
     }
 
     // Obtener posición actual con timeout de 6 segundos
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
-        timeLimit: Duration(seconds: 6),
-      ),
-    );
-    return (latitude: position.latitude, longitude: position.longitude);
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      return (latitude: position.latitude, longitude: position.longitude);
+    } on TimeoutException {
+      throw Exception('El GPS ha tardado demasiado en responder. Inténtalo de nuevo.');
+    }
   }
 }
