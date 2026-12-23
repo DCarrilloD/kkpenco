@@ -67,7 +67,7 @@ Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicier
 Tenía que ir **antes** de repartir la app nueva: con las reglas anteriores denunciar fallaba, y con las Functions anteriores seguían llegando los avisos de los bloqueados.
 1. ✅ (2026-12-23) `firebase deploy --only firestore:rules` (colección `reports`).
 2. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
-3. ⏳ `firebase deploy --only functions:deleteMyAccount,functions:deleteUserAccount` (borrar cuentas desde el panel, y sacar el correo de la lista blanca al borrar).
+3. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:deleteUserAccount` (borrar cuentas desde el panel, y sacar el correo de la lista blanca al borrar).
 4. ⏳ Asignar un admin: sin él nadie puede leer las denuncias ni borrar cuentas ajenas.
 
 Lo que falta para publicar está en [[Pendientes, riesgos y hallazgos#Pendientes para publicar en Google Play]].
