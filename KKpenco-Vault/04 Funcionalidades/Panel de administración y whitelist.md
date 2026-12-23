@@ -18,6 +18,7 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 | Borrar docs de `users` | reglas |
 | Exportar el CSV con **todas** las KKs del grupo | Perfil |
 | Gestionar la lista blanca | Este panel |
+| Borrar la cuenta de otra persona | Este panel: icono rojo de la barra superior → Function `deleteUserAccount` |
 | Revisar las denuncias | Este panel: botón «Denuncias (N)» |
 | Lanzar la migración de privacidad (`migratePrivacy`) | Este panel: botón «Migrar datos privados (una vez)» |
 
@@ -30,7 +31,10 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 ## Denuncias (`reports`)
 `ReportsScreen` (`reports_screen.dart`) lista las denuncias con el motivo, la copia del texto o la foto y el UID denunciado. **Borrar mensaje** lo quita del chat y retira la denuncia; **Descartar** solo la retira.
 - El admin **no recibe un aviso push**: tiene que mirar el panel.
-- **Expulsar** a alguien se hace a mano en la consola de Firebase, con el UID.
+- Para **expulsar** a alguien, borra su cuenta (ver abajo). El correo se busca con el UID en la consola → Authentication.
+
+## Borrar la cuenta de otra persona
+El icono rojo de la barra superior pide el **correo de la cuenta** y la borra entera, como la «Autodestrucción» del perfil, y saca el correo de la lista blanca. Es para quien pide el borrado por correo porque ya no tiene la app, como exige Google Play. Antes hay que comprobar que escribe desde el mismo correo con el que entra. Ver [[Cloud Functions]].
 
 ## Migración de privacidad (Fase 4)
 El botón **«Migrar datos privados (una vez)»** llama a la Cloud Function `migratePrivacy`. Se lanza una vez después de desplegar: mueve el email y el token FCM de cada perfil a `private/data` y redondea las coordenadas antiguas a ~1 km. Muestra cuántos perfiles, KKs y mensajes migró; si hubo fallos, pide repetirla. Ver [[Cloud Functions]].

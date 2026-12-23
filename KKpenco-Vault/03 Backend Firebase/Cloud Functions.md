@@ -18,6 +18,7 @@ aliases: [functions/index.js, Functions]
 | `onDuelUpdated` | `duels/{duelId}` actualizado | Si el `status` cambia: `active` envía "⚔️ ¡Duelo aceptado!" y `finished` envía "🏁 Duelo finalizado" con el resultado, a los dos participantes |
 | `onChatCreated` | `chat/{msgId}` creado | Redondea las coordenadas de una KK compartida si llegan exactas. Push con el nombre del autor y el texto (máximo 80 caracteres, o "📷 Foto"). No avisa de los mensajes del sistema. Preferencia `chat` (**desactivada por defecto**) |
 | `deleteMyAccount` | callable | Borra la cuenta completa en el servidor (ver abajo) |
+| `deleteUserAccount` | callable, solo admin | Lo mismo con la cuenta de otra persona, por su correo. Para quien lo pide sin tener la app (**sin desplegar**) |
 | `restoreBackup` | callable (300 s, 512 MiB) | Sustituye el historial del usuario por el de una copia (BUG-2, Fase 3; ver abajo) |
 | `closeExpiredDuels` | programada, cada día a las 04:00 | Cierra los duelos vencidos y borra los pendientes de más de 7 días (Fase 3; ver abajo) |
 | `migratePrivacy` | callable, solo admin (540 s) | Mueve el email y el `fcmToken` antiguos a `private/data` y redondea las coordenadas de eventos y KKs compartidas (Fase 4; ver abajo) |
@@ -36,7 +37,9 @@ Los valores por defecto `{events: true, duels: true, chat: false}` son **idénti
 
 `allOtherUserUids()` lee **toda** la colección `users`. Es barato porque el grupo es pequeño.
 
-## `deleteMyAccount`
+## `deleteMyAccount` y `deleteUserAccount`
+Las dos usan `deleteAccount(uid)`. `deleteUserAccount` recibe `{ email }`, exige el rol de admin (`requireAdmin`) y rechaza un correo sin cuenta y la cuenta propia.
+
 Borra también las denuncias (`reports`) que la cuenta envió o recibió (desplegado el 2026-12-23).
 
 Tiene que ir en el servidor (Admin SDK, sin reglas) porque las reglas no dejan al dueño borrar su doc de `users` ni sus KKs de más de 5 minutos. El cliente reautentica antes de llamarla.
@@ -45,7 +48,8 @@ Tiene que ir en el servidor (Admin SDK, sin reglas) porque las reglas no dejan a
    - sus `events`, `users/{uid}/monthly_stats/*` y `users/{uid}/private/*`;
    - sus mensajes de `chat` y los del sistema que firmó (`senderUid`, por ejemplo logros compartidos);
    - los `duels` en los que participa;
-   - su doc de `typing` y su doc de `users`.
+   - su doc de `typing` y su doc de `users`;
+   - su correo en `authorized_emails`: para volver a registrarse habrá que invitarle (sin desplegar).
 3. Las borra en lotes de 500, sin repetir ninguna.
 4. Storage: borra los prefijos `avatars/{uid}` y `chat_images/{uid}/`. Si falla, no bloquea el resto.
 5. **Al final**, `admin.auth().deleteUser(uid)`. Si algo falla a medias, la cuenta sigue existiendo y se puede reintentar.

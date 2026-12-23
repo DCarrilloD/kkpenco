@@ -232,22 +232,26 @@ exports.onDuelUpdated = onDocumentUpdated("duels/{duelId}", async (event) => {
   }
 });
 
+async function requireAdmin(request, message) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Debes iniciar sesión.");
+  }
+  const me = await db.collection("users").doc(uid).get();
+  if (me.get("role") !== "admin") {
+    throw new HttpsError("permission-denied", message);
+  }
+}
+
 // 5) Autodestrucción de cuenta. Debe ser server-side: las reglas de Firestore
 // no permiten al dueño borrar su propio doc de `users` ni sus eventos de más
 // de 5 minutos, así que el borrado desde el cliente fallaba SIEMPRE. Con el
 // Admin SDK las reglas no aplican. El cliente reautentica antes de llamar.
 // Orden: datos primero, usuario de Auth al final — si algo falla a medias, la
 // cuenta sigue existiendo y se puede reintentar sin dejar huérfanos sin dueño.
-exports.deleteMyAccount = onCall(async (request) => {
-  const uid = request.auth && request.auth.uid;
-  if (!uid) {
-    throw new HttpsError(
-      "unauthenticated",
-      "Debes iniciar sesión para eliminar tu cuenta."
-    );
-  }
-
+async function deleteAccount(uid) {
   try {
+    const { email } = await admin.auth().getUser(uid);
     // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
     // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
     // los que participa, denuncias que envió o recibió, su indicador de
@@ -280,6 +284,8 @@ exports.deleteMyAccount = onCall(async (request) => {
     );
     add(db.collection("typing").doc(uid));
     add(db.collection("users").doc(uid));
+    // Su correo también es un dato suyo: para volver habrá que invitarle
+    if (email) add(db.collection("authorized_emails").doc(email.toLowerCase()));
 
     // 2. Borrado en lotes de 500 (límite de un batch de Firestore)
     for (let i = 0; i < refs.length; i += 500) {
@@ -317,6 +323,43 @@ exports.deleteMyAccount = onCall(async (request) => {
       "No se pudo completar el borrado. Inténtalo de nuevo."
     );
   }
+}
+
+exports.deleteMyAccount = onCall(async (request) => {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) {
+    throw new HttpsError(
+      "unauthenticated",
+      "Debes iniciar sesión para eliminar tu cuenta."
+    );
+  }
+  return deleteAccount(uid);
+});
+
+// 5b) Borrar la cuenta de otra persona, por su correo (solo admin). Es para
+// quien lo pide sin tener ya la app: Google Play exige poder hacerlo.
+exports.deleteUserAccount = onCall(async (request) => {
+  await requireAdmin(request, "Solo el administrador puede borrar cuentas ajenas.");
+  const email = ((request.data && request.data.email) || "").toString().trim().toLowerCase();
+  if (!email) {
+    throw new HttpsError("invalid-argument", "Escribe el correo de la cuenta.");
+  }
+  let user;
+  try {
+    user = await admin.auth().getUserByEmail(email);
+  } catch (e) {
+    if (e.code === "auth/user-not-found" || e.code === "auth/invalid-email") {
+      throw new HttpsError("not-found", "No hay ninguna cuenta con ese correo.");
+    }
+    throw e;
+  }
+  if (user.uid === request.auth.uid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Esa es tu cuenta: bórrala desde tu perfil."
+    );
+  }
+  return deleteAccount(user.uid);
 });
 
 // 4) Mensaje de chat -> avisar al resto (opt-in, desactivado por defecto)
@@ -604,17 +647,7 @@ function roundedCoords(data, prefix) {
 exports.migratePrivacy = onCall(
   { timeoutSeconds: 540, memory: "512MiB" },
   async (request) => {
-    const uid = request.auth && request.auth.uid;
-    if (!uid) {
-      throw new HttpsError("unauthenticated", "Debes iniciar sesión.");
-    }
-    const me = await db.collection("users").doc(uid).get();
-    if (me.get("role") !== "admin") {
-      throw new HttpsError(
-        "permission-denied",
-        "Solo el administrador puede lanzar la migración."
-      );
-    }
+    await requireAdmin(request, "Solo el administrador puede lanzar la migración.");
 
     const [usersSnap, eventsSnap, chatSnap] = await Promise.all([
       db.collection("users").get(),

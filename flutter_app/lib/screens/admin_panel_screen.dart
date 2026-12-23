@@ -107,6 +107,35 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     }
   }
 
+  bool _isDeletingAccount = false;
+
+  // Para quien pide el borrado por correo porque ya no tiene la app
+  Future<void> _deleteUserAccount() async {
+    final email = await showDialog<String>(
+      context: context,
+      builder: (context) => const _DeleteUserAccountDialog(),
+    );
+    if (email == null || !mounted) return;
+
+    setState(() => _isDeletingAccount = true);
+    try {
+      await _dbService.deleteUserAccount(email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cuenta de $email borrada.'), backgroundColor: Colors.green[800]),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensajeDeError(e)), backgroundColor: Colors.redAccent),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDeletingAccount = false);
+    }
+  }
+
   bool _isMigrating = false;
 
   // Fase 4 (SEG-4): se lanza una vez tras desplegar. Temporal: se retira
@@ -151,6 +180,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            onPressed: _isDeletingAccount ? null : _deleteUserAccount,
+            tooltip: 'Borrar la cuenta de un usuario',
+            icon: _isDeletingAccount
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.person_remove_rounded, color: Colors.redAccent),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Padding(
@@ -217,6 +259,68 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Pide el correo de la cuenta que se va a borrar y lo devuelve al confirmar.
+/// Escribirlo entero hace de confirmación.
+class _DeleteUserAccountDialog extends StatefulWidget {
+  const _DeleteUserAccountDialog();
+
+  @override
+  State<_DeleteUserAccountDialog> createState() => _DeleteUserAccountDialogState();
+}
+
+class _DeleteUserAccountDialogState extends State<_DeleteUserAccountDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = _controller.text.trim().toLowerCase();
+    final isValid = RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(email);
+    return AlertDialog(
+      backgroundColor: const Color(0xFF161616),
+      scrollable: true,
+      title: const Text('Borrar una cuenta', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Primero el campo: con el teclado abierto, debajo del texto no se vería
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            autocorrect: false,
+            keyboardType: TextInputType.emailAddress,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(labelText: 'Correo de la cuenta'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Se borran todos sus datos y su correo sale de la lista blanca. No se puede deshacer.\n\n'
+            'Comprueba que te lo ha pedido desde ese mismo correo.',
+            style: TextStyle(color: Colors.grey),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red[800], foregroundColor: Colors.white),
+          onPressed: isValid ? () => Navigator.pop(context, email) : null,
+          child: const Text('Borrar cuenta', style: TextStyle(fontWeight: FontWeight.bold)),
+        ),
+      ],
     );
   }
 }

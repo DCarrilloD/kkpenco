@@ -113,12 +113,21 @@ const LegalDocument privacyPolicy = LegalDocument(
           '• OpenStreetMap (Nominatim): recibe coordenadas aproximadas, sin tu nombre, para saber el país.',
     ),
     (
+      title: 'Cómo los protegemos',
+      body: 'Los datos viajan cifrados entre la app y los servidores, y Google los guarda cifrados. '
+          'Las reglas del servidor limitan lo que puede leer y cambiar cada cuenta: los demás usuarios no pueden leer '
+          'tu correo, tu lista de bloqueados ni tu identificador de avisos. '
+          'La ubicación se redondea en el móvil, antes de enviarla.',
+    ),
+    (
       title: 'Cuánto tiempo los guardamos',
       body: 'Mientras tengas la cuenta. Al borrarla se eliminan tu perfil, tus registros, tus mensajes, tus fotos, '
           'tus duelos y las denuncias que enviaste o recibiste. '
           'Pueden quedar mensajes de otras personas o avisos automáticos del chat que mencionen tu nombre, '
           'tu nombre en la lista de quien te bloqueó y los informes que alguien haya exportado antes.\n\n'
-          'Si borras un mensaje con foto, deja de verse en el chat; el archivo se elimina al borrar la cuenta.',
+          'Si borras un mensaje con foto, deja de verse en el chat; el archivo se elimina al borrar la cuenta.\n\n'
+          'Los informes de errores se conservan 90 días. Google puede tardar hasta 180 días en eliminar '
+          'de sus copias de seguridad los datos de una cuenta borrada.',
     ),
     (
       title: 'Tus derechos',

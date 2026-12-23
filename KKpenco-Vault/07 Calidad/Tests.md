@@ -5,8 +5,8 @@ aliases: [Tests, flutter test]
 # Tests
 
 Hay dos baterías, y la CI ejecuta las dos en cada push y en cada PR a `main`:
-- **Flutter** (`flutter_app/test/`): **37 ficheros, 221 tests** (2026-12-23). Van en [[Modo simulación (mock)]] (`useMockData = true` y `SharedPreferences.setMockInitialValues({})` en `setUp`), sin Firebase. Los de repositorios crean los `Mock*Repository` a mano.
-- **Reglas y Cloud Functions** (`flutter_app/rules_tests/`, Node): 51 tests de las [[Reglas de seguridad]] y 12 de las [[Cloud Functions]], contra los emuladores de Firebase.
+- **Flutter** (`flutter_app/test/`): **38 ficheros, 223 tests** (2026-12-23). Van en [[Modo simulación (mock)]] (`useMockData = true` y `SharedPreferences.setMockInitialValues({})` en `setUp`), sin Firebase. Los de repositorios crean los `Mock*Repository` a mano.
+- **Reglas y Cloud Functions** (`flutter_app/rules_tests/`, Node): 51 tests de las [[Reglas de seguridad]] y 14 de las [[Cloud Functions]], contra los emuladores de Firebase.
 
 ## Flutter
 
@@ -21,7 +21,7 @@ Hay dos baterías, y la CI ejecuta las dos en cada push y en cada PR a `main`:
 | `monthly_stats_test.dart` | 10 | `MonthlyStat` (clave, lectura, agregación), los huecos del gráfico mensual y el widget del gráfico (también con texto al 200 %) |
 | `data_integrity_test.dart` | 9 | Racha mostrada (BUG-6), utilidades de economía y rachas, y que borrar una KK revierte K$, logros, racha y punto de duelo (BUG-4) |
 | `widget_quick_tap_test.dart` | 9 | `shouldIgnoreQuickTap` y `mojonaTapConfirms` del widget (ventanas y reloj que retrocede) |
-| `admin_profile_repository_test.dart` | 8 | `MockAdminRepository` (rol, lista blanca, migración) y `MockProfileRepository` (títulos, logros, preferencias, FCM) |
+| `admin_profile_repository_test.dart` | 9 | `MockAdminRepository` (rol, lista blanca, migración, borrar cuentas) y `MockProfileRepository` (títulos, logros, preferencias, FCM) |
 | `chat_repository_test.dart` | 8 | Mensajes de ejemplo y límite, enviar y persistir, reacciones (K$ y `critic`), compartir (`socializer`), fotos (`toilet_photo` y tope), typing |
 | `error_messages_test.dart` | 7 | Traducción de errores a mensajes para el usuario (Firebase, reautenticación con Google, JSON, genéricos) |
 | `streak_logic_test.dart` | 7 | `calculateIncrementalStreak` en todos sus casos |
@@ -34,6 +34,7 @@ Hay dos baterías, y la CI ejecuta las dos en cada push y en cada PR a `main`:
 | `tracker_screen_test.dart` | 3 | Registrar muestra la confirmación, color y dificultad se guardan (BUG-8), historial perezoso (REN-1) |
 | `gps_privacy_test.dart` | 2 | Coordenadas redondeadas a ~1 km (SEG-4) |
 | `mock_achievements_test.dart` | 2 | Logros en el modo simulado (mismos umbrales que Firestore) |
+| `admin_panel_screen_test.dart` | 1 | Borrar la cuenta de otra persona desde el panel |
 | `main_navigation_test.dart` | 1 | La transición entre pestañas |
 
 `coverage_helper_test.dart` no es un test: la CI lo genera para que la cobertura cuente todos los ficheros de `lib/`, y exige un mínimo (`MIN_COVERAGE` en el workflow).

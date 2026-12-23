@@ -144,6 +144,48 @@ describe('deleteMyAccount (BUG-11)', () => {
       assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
     }
     assert.ok((await db.doc('chat/ajeno').get()).exists);
+    const invitadas = (await db.collection('authorized_emails').get()).docs.map((d) => d.id);
+    assert.ok(!invitadas.some((e) => e.startsWith('carla-')), 'su correo sale de la lista blanca');
+  });
+});
+
+describe('deleteUserAccount (peticiones de borrado por correo)', () => {
+  test('el admin borra la cuenta entera por su correo', async () => {
+    const uid = await nuevaUsuaria('Hugo');
+    const { email } = auth.currentUser;
+    await Promise.all([
+      db.doc('events/suyo').set({ userId: uid, timestamp: Timestamp.now() }),
+      db.doc('events/ajeno').set({ userId: 'otra', timestamp: Timestamp.now() }),
+    ]);
+    const jefa = await nuevaUsuaria('Jefa');
+    await db.doc(`users/${jefa}`).update({ role: 'admin' });
+
+    await llamar('deleteUserAccount', { email: ` ${email.toUpperCase()} ` });
+
+    for (const ruta of ['events/suyo', `users/${uid}`, `authorized_emails/${email}`]) {
+      assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
+    }
+    await assert.rejects(getAdminAuth().getUser(uid), { code: 'auth/user-not-found' });
+    assert.ok((await db.doc('events/ajeno').get()).exists);
+    assert.ok((await db.doc(`users/${jefa}`).get()).exists);
+
+    // Repetir la petición, un correo vacío y la cuenta propia
+    await assert.rejects(llamar('deleteUserAccount', { email }), { code: 'functions/not-found' });
+    await assert.rejects(llamar('deleteUserAccount', {}), { code: 'functions/invalid-argument' });
+    await assert.rejects(llamar('deleteUserAccount', { email: auth.currentUser.email }), {
+      code: 'functions/failed-precondition',
+    });
+    assert.ok((await db.doc(`users/${jefa}`).get()).exists);
+  });
+
+  test('nadie más puede borrar cuentas ajenas', async () => {
+    const uid = await nuevaUsuaria('Iris');
+    const { email } = auth.currentUser;
+    await signOut(auth);
+    await assert.rejects(llamar('deleteUserAccount', { email }), { code: 'functions/unauthenticated' });
+    await nuevaUsuaria('Juan');
+    await assert.rejects(llamar('deleteUserAccount', { email }), { code: 'functions/permission-denied' });
+    assert.ok((await db.doc(`users/${uid}`).get()).exists);
   });
 });
 

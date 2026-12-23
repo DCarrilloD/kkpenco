@@ -59,4 +59,17 @@ class MockAdminRepository implements AdminRepository {
   @override
   Future<Map<String, int>> migratePrivacy() async =>
       {'users': 0, 'events': 0, 'chat': 0, 'failed': 0};
+
+  // En el mock no hay cuentas de otros: hace de cuenta su entrada en la lista
+  @override
+  Future<void> deleteUserAccount(String email) async {
+    final cleanEmail = requireWhitelistEmail(email);
+    if (cleanEmail == currentUserEmail()) {
+      throw Exception('Esa es tu cuenta: bórrala desde tu perfil.');
+    }
+    if (!_authorizedEmails.any((e) => e['email'] == cleanEmail)) {
+      throw Exception('No hay ninguna cuenta con ese correo.');
+    }
+    await revokeEmail(cleanEmail);
+  }
 }

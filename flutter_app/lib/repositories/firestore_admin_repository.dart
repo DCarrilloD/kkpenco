@@ -6,7 +6,7 @@ import 'admin_repository.dart';
 /// Admin sobre Firestore: el rol está en `users/{uid}.role` y la lista blanca
 /// en `authorized_emails/{email}` (la lee la blocking function
 /// `checkWhitelist` al registrarse). La migración es la Function
-/// `migratePrivacy`.
+/// `migratePrivacy`, y el borrado de cuentas ajenas, `deleteUserAccount`.
 class FirestoreAdminRepository implements AdminRepository {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
@@ -77,6 +77,17 @@ class FirestoreAdminRepository implements AdminRepository {
       };
     } on FirebaseFunctionsException catch (e) {
       throw Exception(e.message ?? 'No se pudo completar la migración.');
+    }
+  }
+
+  @override
+  Future<void> deleteUserAccount(String email) async {
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('deleteUserAccount')
+          .call<Object?>({'email': requireWhitelistEmail(email)});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'No se pudo completar el borrado de la cuenta.');
     }
   }
 }
