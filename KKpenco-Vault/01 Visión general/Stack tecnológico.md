@@ -38,7 +38,6 @@ No hay librería de estado: `flutter_riverpod` (declarado pero dormido) y `windo
 | Servicio | Dónde | Para qué |
 |---|---|---|
 | **Nominatim** (OpenStreetMap) | `heatmap_screen.dart` | Geocodificación inversa de coordenadas a país (con caché en SharedPreferences y User-Agent propio) |
-| **ipwho.is** | `tracker_screen.dart` | Ubicación aproximada por IP cuando falla el GPS |
 | **Google Maps** (URL) | `tracker_screen.dart` | Abrir la ubicación de una KK |
 | **CARTO** (teselas Dark Matter) | `heatmap_screen.dart` | Capa base del mapa; necesita API key (`CARTO_API_KEY`) |
 

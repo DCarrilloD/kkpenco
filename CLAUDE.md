@@ -43,10 +43,10 @@ Screens never read `useMockData`: the choice lives in the services and repositor
 
 ### Data layer
 
-- `lib/services/database_service.dart` (~340 lines) is a facade. Each domain lives in `lib/repositories/`: an abstract `X_repository.dart` (interface plus shared pure helpers), a `firestore_X_repository.dart` and a `mock_X_repository.dart`. Domains: events (ranking, streaks, monthly stats, backups), economy (Kakadólares, chat rewards with a daily cap, skins), chat (reactions, typing presence), duels, admin (roles, email whitelist), profile (titles, notification prefs, FCM tokens).
+- `lib/services/database_service.dart` (~340 lines) is a facade. Each domain lives in `lib/repositories/`: an abstract `X_repository.dart` (interface plus shared pure helpers), a `firestore_X_repository.dart` and a `mock_X_repository.dart`. Domains: events (ranking, streaks, monthly stats, backups), economy (Kakadólares, chat rewards with a daily cap, skins), chat (reactions, typing presence), duels, admin (roles, email whitelist), profile (titles, notification prefs, FCM tokens, accepted terms), moderation (blocked users, reports).
 - The facade holds one static instance of each implementation and picks one on every call (`useMockData ? _mockX : _firestoreX`), because tests flip the flag at runtime. Repositories get their dependencies through constructor callbacks. Tests instantiate the mock repositories directly.
 - Mock repositories keep their state in memory with broadcast `StreamController`s, and persist events, rankings and chat in `SharedPreferences` (`mock_events`, `mock_rankings`, `mock_chat`).
-- Firestore collections: `events`, `chat`, `typing`, `duels`, `authorized_emails`, and `users` (with the `monthly_stats` subcollection, and `private/data` for what only the owner can read: email and FCM tokens).
+- Firestore collections: `events`, `chat`, `typing`, `duels`, `reports` (user reports, admin-only read), `authorized_emails`, and `users` (with the `monthly_stats` subcollection, and `private/data` for what only the owner can read: email, FCM tokens, blocked users and accepted terms version).
 - `lib/services/auth_service.dart` handles auth and user profiles. New users are always created with `role: 'user'`; the first admin is promoted by hand in the Firebase console. Registration is restricted to the email whitelist by the `checkWhitelist` blocking function, server-side. Roles are enforced client-side (`isAdminUser`) and in `flutter_app/firestore.rules` (e.g., users cannot change their own role; event owners can delete events only within 5 minutes).
 - Cloud Functions (`functions/index.js`, Node 22): push notifications (`onEventCreated`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`), callables (`deleteMyAccount`, `restoreBackup`, `migratePrivacy`), the daily `closeExpiredDuels` and `checkWhitelist`.
 - Domain model: `KKEvent` in `lib/models/event.dart` with Spanish-named enums (`Consistency`, `PoopColor`, `LocationTag`) that serialize by `displayName`. Event weight is computed via `KKEvent.calculateWeight`.
@@ -55,7 +55,7 @@ Screens never read `useMockData`: the choice lives in the services and repositor
 
 Plain `StatefulWidget`s with services instantiated directly (`DatabaseService()`, `AuthService()`: they are cheap wrappers over static state). There is no state-management library (the dormant Riverpod setup was removed in Phase 7).
 
-There is no router. `main.dart` contains `AuthWrapper` (login vs. main) and `MainNavigationScreen`, a 4-tab shell (Tracker, Ranking, COS Chat, Perfil). Tabs are mounted lazily and kept alive in an `IndexedStack`; switching tabs plays a `FadeTransition` + `ScaleTransition`.
+There is no router. `main.dart` contains `AuthWrapper` (login vs. main; the main shell is wrapped in `TermsGate`, which blocks it until the user accepts the current `termsVersion`) and `MainNavigationScreen`, a 4-tab shell (Tracker, Ranking, COS Chat, Perfil). Tabs are mounted lazily and kept alive in an `IndexedStack`; switching tabs plays a `FadeTransition` + `ScaleTransition`.
 
 ### Juanito Mode minigames (Flame Engine)
 
@@ -67,6 +67,7 @@ There is no router. `main.dart` contains `AuthWrapper` (login vs. main) and `Mai
 
 ### Conventions
 
+- Legal texts live in `lib/utils/legal_texts.dart`. If a change affects what data is collected or who sees it, update them, and bump `termsVersion` (`profile_repository.dart`) when users must accept again.
 - UI strings and code comments are in Spanish; keep new user-facing text in Spanish.
 - The analyzer runs with `strict-casts`, `strict-inference` and `strict-raw-types`: cast values read from `Map<String, dynamic>` explicitly.
 - Firebase project: `kkpenco-app-2026` (Android + web configured; Windows intentionally has no Firebase config, which is what triggers mock mode).

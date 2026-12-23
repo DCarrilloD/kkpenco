@@ -13,6 +13,7 @@ aliases: [Perfil, profile_screen.dart, Backup, Borrar cuenta]
 | **Editar perfil** | Cambiar el nombre y el avatar (el avatar se sube a `avatars/{uid}.jpg`). Al confirmar el nombre, lanza en segundo plano `backfillMissingDisplayNames`, que repara tus KKs guardadas como "Sin Nombre" |
 | **Logros** | Abre `AchievementsScreen`. Ver [[Logros]] |
 | **Notificaciones** | `NotificationSettingsScreen`: interruptores de eventos, duelos y chat. Ver [[Notificaciones push]] |
+| **Privacidad y normas** | `PrivacyScreen`: términos de uso, política de privacidad y usuarios bloqueados, con «Desbloquear» |
 | **Panel de estadísticas** | Si la biometría está activada, la pide (`local_auth`; si `AuthService.simulatesBiometrics` es `true`, `BiometricSimulationDialog`). Si no, entra directo. Ver [[Panel de estadísticas]] |
 | **Panel de administración** 👑 | Solo admin. Ver [[Panel de administración y whitelist]] |
 | **Descargar todos los logs (CSV)** | Solo admin: `getAllEvents()` del grupo entero → CSV → compartir |

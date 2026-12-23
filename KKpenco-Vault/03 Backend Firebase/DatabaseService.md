@@ -24,7 +24,8 @@ El constructor activa la persistencia offline de Firestore (una sola vez) y, en 
 | **`ChatRepository`** | `getChatMessages({limit: 50})`, `sendChatMessage`, `deleteChatMessage`, `reactToMessage`, `setTypingStatus`, `getTypingUsers` |
 | **`DuelRepository`** | `getActiveDuels`, `sendDuelChallenge`, `acceptDuelChallenge`, `sendNudge`, `scoreNewEvent`, `revertEventPoint` |
 | **`AdminRepository`** | `isAdminUser`, `getAuthorizedEmails`, `authorizeEmail`, `revokeEmail`, `migratePrivacy` |
-| **`ProfileRepository`** | `getUserData`, `updateUserTitle`, `saveFcmToken`, `clearFcmToken`, `getNotificationPrefs`, `updateNotificationPrefs` |
+| **`ProfileRepository`** | `getUserData`, `updateUserTitle`, `saveFcmToken`, `clearFcmToken`, `getNotificationPrefs`, `updateNotificationPrefs`, `hasAcceptedTerms`, `acceptTerms` |
+| **`ModerationRepository`** | `getBlockedUsers`, `blockUser`, `unblockUser`, `sendReport`, `getReports`, `dismissReport` |
 | **Solo en la fachada** | `getRecentGroupEvents` (caché), `invalidateGroupEventsCache`, `deleteAllUserData` (solo mock), `defaultNotifPrefs` |
 
 En la fachada, `buyPowerup` se llama `buyPowerupTransaction`, y `unlockAchievement` recibe además un `username` que no se usa.

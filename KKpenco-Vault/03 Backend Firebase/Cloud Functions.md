@@ -27,7 +27,7 @@ Las callables no exigen App Check (no usan `enforceAppCheck`). App Check se cont
 
 ## `notifyUsers()` (auxiliar)
 1. Quita duplicados y excluye uids.
-2. `db.getAll()` de los docs de usuario **y de sus `private/data`**, y filtra por la preferencia (`notifPrefs[key]` o el valor por defecto).
+2. `db.getAll()` de los docs de usuario **y de sus `private/data`**, y filtra por la preferencia (`notifPrefs[key]` o el valor por defecto). También descarta a quien tenga bloqueado (`private/data.blockedUsers`) a quien provoca el aviso (sin desplegar, 2026-12-23).
 3. Junta los tokens de cada usuario: la lista `fcmTokens` de `private/data` (un token por dispositivo) y, mientras dure la migración, el `fcmToken` antiguo del doc público, que aún escriben los APK anteriores a la Fase 4.
 4. `messaging.sendEachForMulticast` con `notification` + `data` (strings) y prioridad Android `high`.
 5. **Limpia los tokens caducados** (`registration-token-not-registered` / `invalid-registration-token`) de los dos sitios.
@@ -37,6 +37,8 @@ Los valores por defecto `{events: true, duels: true, chat: false}` son **idénti
 `allOtherUserUids()` lee **toda** la colección `users`. Es barato porque el grupo es pequeño.
 
 ## `deleteMyAccount`
+Borra también las denuncias (`reports`) que la cuenta envió o recibió (sin desplegar, 2026-12-23).
+
 Tiene que ir en el servidor (Admin SDK, sin reglas) porque las reglas no dejan al dueño borrar su doc de `users` ni sus KKs de más de 5 minutos. El cliente reautentica antes de llamarla.
 1. Exige `request.auth` (si no, lanza `unauthenticated`).
 2. Junta las referencias de:

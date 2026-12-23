@@ -10,7 +10,7 @@ flutter pub get                          # instalar dependencias
 flutter run -d windows                   # Windows → modo mock automático, sin Firebase
 flutter run                              # Android (dispositivo/emulador) → Firebase real
 flutter analyze                          # lint (flutter_lints 6 + strict-casts/inference/raw-types)
-flutter test                             # 151 tests, todos en modo mock
+flutter test                             # 221 tests, todos en modo mock
 flutter test test/admin_logic_test.dart  # un solo fichero
 ```
 Los tests de reglas y de Cloud Functions van aparte, con los emuladores: ver [[Tests]].
@@ -49,6 +49,14 @@ Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicier
 6. **App Check**: registrar Play Integrity (con la SHA-256) en la app `com.kkpenco.app` y **no** exigirlo hasta que las métricas muestren tokens verificados desde el APK real: con un APK instalado a mano, Play Integrity puede fallar.
 7. `anonymous: false` de `firebase.json` solo se aplica con `firebase deploy --only auth`, o desactivándolo a mano en la consola.
 8. Restringir la API key por paquete y SHA-1 en Google Cloud (SEG-9, manual).
+
+### Requisitos de Google Play (2026-12-23)
+Desplegar **antes** de repartir la app nueva. Con las reglas de producción, bloquear y aceptar los términos funcionan, pero denunciar falla; y sin las Functions nuevas siguen llegando los avisos de los bloqueados:
+1. ⏳ `firebase deploy --only firestore:rules` (colección `reports`).
+2. ⏳ `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
+3. ⏳ Asignar un admin: sin él nadie puede leer las denuncias.
+
+Lo que falta para publicar está en [[Pendientes, riesgos y hallazgos#Pendientes para publicar en Google Play]].
 
 > [!tip] Antes de desplegar, `git status`
 > Un `firebase init` sin commitear (2026-09-17) llegó a sobrescribir las reglas, los índices y `firebase.json`, y se restauró el 2026-12-10. Antes de un deploy, comprueba que esos ficheros no tienen cambios inesperados. Ver [[Pendientes, riesgos y hallazgos#✅ 1. Configuración de Firebase sobrescrita en el working tree (resuelto)]].

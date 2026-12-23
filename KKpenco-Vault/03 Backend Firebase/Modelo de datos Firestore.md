@@ -14,6 +14,7 @@ erDiagram
   USERS ||--o{ CHAT : "userId / senderUid"
   USERS ||--o| TYPING : "doc id = uid"
   USERS }o--o{ DUELS : "participants[]"
+  USERS ||--o{ REPORTS : "reporterUid / reportedUid"
   AUTHORIZED_EMAILS }o--|| USERS : "email (sin enlace real)"
 ```
 
@@ -49,6 +50,8 @@ Lo que solo lee su dueño (SEG-4, Fase 4). Las [[Cloud Functions]] lo leen con e
 |---|---|---|---|
 | `email` | string | registro / `syncEmailWithFirestore` | Copia del email de Auth, en minúsculas. La fuente de verdad es Auth |
 | `fcmTokens` | string[] | `saveFcmToken` / `clearFcmToken` | Un token por dispositivo. Ver [[Notificaciones push]] |
+| `blockedUsers` | map `{uid: nombre}` | `blockUser` / `unblockUser` | Usuarios bloqueados. Lo leen la app y `notifyUsers` |
+| `termsVersion`, `termsAcceptedAt` | int, timestamp | `acceptTerms` | Versión aceptada de los términos. Ver [[Arranque y navegación]] |
 
 ### `users/{uid}/monthly_stats/{YYYY-MM}`
 `{ count: int, estimatedWeight: double, month: "YYYY-MM" }`. Se actualiza con `FieldValue.increment` en el batch de cada KK, se descuenta al borrarla y se recalcula al restaurar una copia. Alimenta la evolución mensual del [[Panel de estadísticas]] (Fase 7).
@@ -83,6 +86,9 @@ Lo que solo lee su dueño (SEG-4, Fase 4). Las [[Cloud Functions]] lo leen con e
 
 ## `duels/{id}`
 `challengerId/Name`, `challengedId/Name`, `participants: [uid, uid]`, `status: pending|active|finished`, `startDate`, `endDate` (+7 días), `challengerCount`, `challengedCount`, `finishedAt`. La Function diaria `closeExpiredDuels` cierra los vencidos y borra los `pending` de más de 7 días. Ver [[Ranking, duelos y empujones]].
+
+## `reports/{id}`: denuncias
+`{ reporterUid, reportedUid, reportedName, reason, messageId?, content?, imageUrl?, timestamp }`. El ID es `{reporterUid}_{messageId}` o, si se denuncia a un usuario, `{reporterUid}_user_{reportedUid}`: repetir una denuncia la sustituye. Guarda una copia del mensaje por si el autor lo borra. Modelo: `ContentReport`. Ver [[Panel de administración y whitelist]].
 
 ## `authorized_emails/{email}`
 `{ role, registered, addedAt }`. Es la lista blanca: la Function `checkWhitelist` la consulta antes de crear cada cuenta y marca `registered: true` (SEG-1, Fase 4). Ver [[Panel de administración y whitelist]].

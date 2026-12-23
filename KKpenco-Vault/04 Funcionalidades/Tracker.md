@@ -26,7 +26,7 @@ El color y la dificultad estuvieron fijos (Marrón y 3) hasta la Fase 5 (BUG-8, 
 ## Ubicación
 - El GPS pasa por `LocationService` (`lastKnown`, `fresh` y `current`). En el modo simulado devuelve una posición de ejemplo cerca de Madrid Río; la pantalla no sabe si está en mock. Ver [[Modo simulación (mock)]].
 - Al arrancar usa la **última ubicación conocida**, que es barata (`_getLastKnownLocation`).
-- Si falla el GPS, se aproxima por IP con **ipwho.is**.
+- Si falla el GPS o se deniega el permiso, la KK se queda **sin ubicación** y se muestra el motivo. El plan B por IP (ipwho.is) se quitó el 2026-12-23: situaba a quien había dicho que no, y Google Play no lo permite.
 - Desde el historial se puede abrir la ubicación en Google Maps.
 - La preferencia de autolocalización se puede cambiar desde el tracker y desde el perfil.
 

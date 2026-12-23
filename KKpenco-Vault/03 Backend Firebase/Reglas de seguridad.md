@@ -9,7 +9,10 @@ aliases: [firestore.rules, storage.rules, Reglas]
 > [!success] Desplegadas el 2026-12-16
 > Estas reglas están en producción desde el 2026-12-16, antes de repartir el APK nuevo como pedía el orden: con las reglas viejas no se podía escribir `users/{uid}/private`. Los APK anteriores pueden fallar al guardar algunos datos. Ver [[Comandos, build y despliegue#Despliegue pendiente de las fases 1-7 (en este orden)]].
 
-Tienen 46 tests contra el emulador en `rules_tests/firestore.test.js`. Ver [[Tests]].
+> [!warning] Sin desplegar: `reports` (2026-12-23)
+> El bloque de la colección `reports` es posterior a ese despliegue. Hasta desplegarlo, denunciar falla con un error de permisos.
+
+Tienen 51 tests contra el emulador en `rules_tests/firestore.test.js`. Ver [[Tests]].
 
 ## Firestore
 Funciones auxiliares:
@@ -26,6 +29,7 @@ Funciones auxiliares:
 | `chat/{id}` | autenticado | `content` string ≤ 2000, `timestamp`, y `userId == auth.uid` o mensaje `system` con `senderUid == auth.uid` | solo `reactions` (con `reactionsOk`) y `metadata` (con `metadataOk`) | dueño o admin |
 | `typing/{uid}` | autenticado | el propio uid | el propio uid | el propio uid |
 | `duels/{id}` | participantes o admin | el retador firma, 2 participantes, `status == 'pending'` | participantes o admin, sin cambiar quiénes participan | participantes o admin |
+| `reports/{id}` | solo admin | `reportOk` | `reportOk` (repetir la denuncia) | solo admin |
 | `authorized_emails/{email}` | solo admin | solo admin | solo admin | solo admin |
 
 ### Límites de la economía (SEG-2)
@@ -44,6 +48,9 @@ No se limitan las rachas, `achStats` ni `activePowerups`: hay datos antiguos des
 - **Reacciones**: cada escritura toca como mucho un emoji de los 6 fijos (👍 💩 😂 🔥 👏 👑), y solo añade o quita el uid de quien escribe.
 - **`metadata`** (retos de minijuego): solo `attempts` (y de ahí, solo la entrada propia), `leaderName` y `leaderScore`. La app ya no crea retos: se borraron con el código muerto en la Fase 7 (`9d43e88`). Si nadie los recupera, `metadataOk` se puede quitar en un despliegue futuro de las reglas.
 - **Mensajes `system`**: logros, duelos y empujones se publican como "Sistema", pero firmados con `senderUid`.
+
+### Denuncias
+`reportOk` exige que firme quien denuncia, que no se denuncie a sí mismo, que el ID corresponda, un motivo de la lista fija y la hora del servidor. Si se denuncia un mensaje, `reportedMessageOk` comprueba que el autor, el texto y la foto coinciden con los del mensaje real: nadie puede inventarse lo que otro dijo.
 
 ## Storage
 | Ruta | read | write |

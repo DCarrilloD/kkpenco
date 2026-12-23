@@ -10,6 +10,7 @@ aliases: [Ranking, Duelos, Nudge, Empujón]
 - Stream `DatabaseService.getRanking()`: `users` ordenado por `poopCount` desc, **límite 100**.
 - **Podio** con los 3 primeros y lista del resto, con avatar, nombre, **título equipado**, número de KKs, racha 🔥 y "Última: dd/MM HH:mm". La racha pasa por `KKEvent.displayStreak`: si la última KK es de antes de ayer, sale 0 (BUG-6, Fase 3). Ver [[Rachas]].
 - En cada usuario ajeno hay un botón para **retar a duelo** y, si su racha está en peligro, un botón de **empujón**.
+- Al tocar el nombre de otra persona se la puede **denunciar o bloquear**. Un bloqueado sale como «Usuario bloqueado», sin botones de reto ni empujón, y sus retos pendientes se ocultan.
 - Hasta el plan v2 (2.1), la rama Firebase no devolvía `currentStreak`, `maxStreak`, `equippedTitle` ni `photoURL`, así que esas partes solo se veían en mock.
 
 ## Duelos 1v1
