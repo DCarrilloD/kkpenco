@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../utils/error_messages.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
+import '../widgets/moderation_dialogs.dart';
 import 'heatmap_screen.dart';
 
 /// Inicial del avatar. `substring(0, 1)` reventaba con un nombre vacío y
@@ -31,6 +33,42 @@ class _RankingScreenState extends State<RankingScreen> {
   late final Stream<List<Map<String, dynamic>>> _rankingStream = _dbService.getRanking();
   late final Stream<List<Map<String, dynamic>>> _duelsStream =
       _dbService.getActiveDuels(_authService.currentUser!.uid);
+
+  // Usuarios bloqueados (uid → nombre): se oculta su nombre, sus retos
+  // pendientes y los botones para retarlos o empujarlos
+  Map<String, String> _blocked = const {};
+  StreamSubscription<Map<String, String>>? _blockedSub;
+
+  @override
+  void initState() {
+    super.initState();
+    final currentUser = _authService.currentUser;
+    if (currentUser != null) {
+      _blockedSub = _dbService.getBlockedUsers(currentUser.uid).listen(
+        (blocked) => setState(() => _blocked = blocked),
+        onError: (Object e) => debugPrint('Error al leer los usuarios bloqueados: $e'),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _blockedSub?.cancel();
+    super.dispose();
+  }
+
+  bool _isBlocked(Map<String, dynamic> user) => _blocked.containsKey(user['uid']);
+
+  String _visibleName(Map<String, dynamic> user) =>
+      _isBlocked(user) ? 'Usuario bloqueado' : user['username'] as String;
+
+  // Denunciar o bloquear, al tocar el nombre de otro usuario
+  void _showOptions(Map<String, dynamic> user) => showUserOptions(
+        context,
+        uid: user['uid'] as String,
+        name: user['username'] as String,
+        isBlocked: _isBlocked(user),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -62,10 +100,10 @@ class _RankingScreenState extends State<RankingScreen> {
           StreamBuilder<List<Map<String, dynamic>>>(
             stream: _duelsStream,
             builder: (context, snapshot) {
-              if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              final duels = snapshot.data!;
+              final duels = (snapshot.data ?? [])
+                  .where((d) => d['status'] != 'pending' || !_blocked.containsKey(d['challengerId']))
+                  .toList();
+              if (duels.isEmpty) return const SizedBox.shrink();
               return Container(
                 height: 105,
                 margin: const EdgeInsets.symmetric(vertical: 8),
@@ -298,6 +336,7 @@ class _RankingScreenState extends State<RankingScreen> {
                               final title = user['equippedTitle'] as String?;
                               final streak = user['currentStreak'] as int? ?? 0;
                               final isMe = user['uid'] == currentUser.uid;
+                              final isBlocked = _isBlocked(user);
 
                               // Calcular si mostrar el botón Nudge (racha activa y más de 18 horas sin cagar)
                               bool showNudgeButton = false;
@@ -329,49 +368,53 @@ class _RankingScreenState extends State<RankingScreen> {
                                       radius: 18,
                                       backgroundColor: Colors.brown[700],
                                       child: Text(
-                                        _inicial(user['username'] as String?),
+                                        _inicial(_visibleName(user)),
                                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                                       ),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  user['username'] as String,
-                                                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                                                  overflow: TextOverflow.ellipsis,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: isMe ? null : () => _showOptions(user),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    _visibleName(user),
+                                                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
                                                 ),
+                                                if (streak > 0) ...[
+                                                  const SizedBox(width: 4),
+                                                  Text('🔥$streak', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, fontWeight: FontWeight.bold)),
+                                                ]
+                                              ],
+                                            ),
+                                            if (title != null) ...[
+                                              Text(
+                                                '👑 $title',
+                                                style: const TextStyle(color: Colors.amberAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
-                                              if (streak > 0) ...[
-                                                const SizedBox(width: 4),
-                                                Text('🔥$streak', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, fontWeight: FontWeight.bold)),
-                                              ]
                                             ],
-                                          ),
-                                          if (title != null) ...[
-                                            Text(
-                                              '👑 $title',
-                                              style: const TextStyle(color: Colors.amberAccent, fontSize: 10, fontWeight: FontWeight.bold),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
+                                            if (lastPoop != null)
+                                              Text(
+                                                'Última: ${DateFormat('dd/MM HH:mm').format(lastPoop)}',
+                                                style: TextStyle(color: Colors.grey[500], fontSize: 10),
+                                              ),
                                           ],
-                                          if (lastPoop != null)
-                                            Text(
-                                              'Última: ${DateFormat('dd/MM HH:mm').format(lastPoop)}',
-                                              style: TextStyle(color: Colors.grey[500], fontSize: 10),
-                                            ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                     
                                     // Acciones rápidas (Nudge y Desafiar) si no soy yo
-                                    if (!isMe) ...[
+                                    if (!isMe && !isBlocked) ...[
                                       if (showNudgeButton)
                                         IconButton(
                                           icon: const Icon(Icons.flash_on_rounded, color: Colors.orangeAccent, size: 18),
@@ -428,7 +471,7 @@ class _RankingScreenState extends State<RankingScreen> {
     required String currentUserId,
   }) {
     final isMe = user['uid'] == currentUserId;
-    final username = user['username'] as String;
+    final username = _visibleName(user);
     final count = user['poopCount'] as int;
     final title = user['equippedTitle'] as String?;
     final streak = user['currentStreak'] as int? ?? 0;
@@ -474,23 +517,27 @@ class _RankingScreenState extends State<RankingScreen> {
         const SizedBox(height: 6),
         
         // Nombre del podio con racha
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              constraints: const BoxConstraints(maxWidth: 60),
-              child: Text(
-                username,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: isMe ? null : () => _showOptions(user),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                constraints: const BoxConstraints(maxWidth: 60),
+                child: Text(
+                  username,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            if (streak > 0) ...[
-              const SizedBox(width: 2),
-              const Text('🔥', style: TextStyle(fontSize: 10)),
-            ]
-          ],
+              if (streak > 0) ...[
+                const SizedBox(width: 2),
+                const Text('🔥', style: TextStyle(fontSize: 10)),
+              ]
+            ],
+          ),
         ),
         if (title != null) ...[
           Container(
@@ -508,7 +555,7 @@ class _RankingScreenState extends State<RankingScreen> {
         Text('$count 💩', style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
         
         // Acciones podio
-        if (!isMe) ...[
+        if (!isMe && !_isBlocked(user)) ...[
           const SizedBox(height: 4),
           Row(
             mainAxisSize: MainAxisSize.min,

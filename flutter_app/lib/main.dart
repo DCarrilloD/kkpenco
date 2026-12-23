@@ -20,6 +20,7 @@ import 'services/connectivity_service.dart';
 import 'services/widget_data_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
+import 'screens/terms_gate.dart';
 import 'screens/tracker_screen.dart';
 import 'screens/ranking_screen.dart';
 import 'screens/chat_screen.dart';
@@ -393,7 +394,11 @@ class AuthWrapper extends StatelessWidget {
           if (user == null) {
             return const LoginScreen();
           } else {
-            return const MainNavigationScreen();
+            return TermsGate(
+              key: ValueKey(user.uid),
+              uid: user.uid,
+              child: const MainNavigationScreen(),
+            );
           }
         }
 

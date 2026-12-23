@@ -23,6 +23,7 @@ import 'biometric_simulation_dialog.dart';
 import 'achievements_screen.dart';
 import 'admin_panel_screen.dart';
 import 'notification_settings_screen.dart';
+import 'privacy_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -805,6 +806,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       builder: (context) => const NotificationSettingsScreen()),
                 );
               },
+              onViewPrivacy: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (context) => const PrivacyScreen()),
+                );
+              },
               onViewAchievements: () {
                 Navigator.push(
                   context,
@@ -1055,6 +1062,7 @@ class _ProfileButtons extends StatelessWidget {
   final bool isAdmin;
   final bool isLoading;
   final VoidCallback onViewNotifications;
+  final VoidCallback onViewPrivacy;
   final VoidCallback onViewAchievements;
   final VoidCallback onViewAdminPanel;
   final VoidCallback onViewStats;
@@ -1064,6 +1072,7 @@ class _ProfileButtons extends StatelessWidget {
     required this.isAdmin,
     required this.isLoading,
     required this.onViewNotifications,
+    required this.onViewPrivacy,
     required this.onViewAchievements,
     required this.onViewAdminPanel,
     required this.onViewStats,
@@ -1079,6 +1088,18 @@ class _ProfileButtons extends StatelessWidget {
           onPressed: onViewNotifications,
           icon: const Icon(Icons.notifications_active_rounded, color: Colors.amberAccent),
           label: const Text('Notificaciones', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.brown[700],
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          onPressed: onViewPrivacy,
+          icon: const Icon(Icons.shield_rounded, color: Colors.amberAccent),
+          label: const Text('Privacidad y normas', style: TextStyle(fontWeight: FontWeight.bold)),
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.brown[700],
             foregroundColor: Colors.white,

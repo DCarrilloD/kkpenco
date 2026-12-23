@@ -56,4 +56,16 @@ class MockProfileRepository implements ProfileRepository {
       await sp.setBool('notif_${e.key}_$userId', e.value);
     }
   }
+
+  @override
+  Future<bool> hasAcceptedTerms(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getInt('terms_version_$userId') ?? 0) >= termsVersion;
+  }
+
+  @override
+  Future<void> acceptTerms(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('terms_version_$userId', termsVersion);
+  }
 }

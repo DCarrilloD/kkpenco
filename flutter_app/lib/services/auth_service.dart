@@ -110,8 +110,9 @@ class AuthService {
           'role': 'user',
           'createdAt': FieldValue.serverTimestamp(),
         })
-        // SEG-4: el email va aparte; el doc de `users` lo lee todo el grupo
-        ..set(_privateRef(uid), {'email': cleanEmail});
+        // SEG-4: el email va aparte; el doc de `users` lo lee todo el grupo.
+        // Con merge: la pantalla de los términos ya puede haber escrito en él.
+        ..set(_privateRef(uid), {'email': cleanEmail}, SetOptions(merge: true));
       await batch.commit();
 
       return userCredential;

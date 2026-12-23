@@ -24,7 +24,18 @@ abstract class ProfileRepository {
   Future<Map<String, bool>> getNotificationPrefs(String userId);
 
   Future<void> updateNotificationPrefs(String userId, Map<String, bool> prefs);
+
+  /// Si [userId] ha aceptado la versión actual de los términos
+  /// ([termsVersion]), en este dispositivo o en otro.
+  Future<bool> hasAcceptedTerms(String userId);
+
+  Future<void> acceptTerms(String userId);
 }
+
+/// Versión de los términos y de la política de privacidad (`legal_texts.dart`).
+/// Súbela cuando cambien de forma relevante: la app volverá a pedir que se
+/// acepten.
+const int termsVersion = 1;
 
 /// Preferencias por defecto: eventos activados (aviso base), duelos
 /// activados, chat desactivado (opt-in desde el menú de Perfil). Las Cloud

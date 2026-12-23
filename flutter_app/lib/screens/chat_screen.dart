@@ -12,6 +12,8 @@ import '../models/chat_message.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/connectivity_service.dart';
+import '../repositories/moderation_repository.dart' show isFromBlockedUser;
+import '../widgets/moderation_dialogs.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -43,12 +45,27 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _lastMessageId;
   bool _didInitialScroll = false;
 
+  // Usuarios bloqueados (uid → nombre). Null mientras cargan: hasta entonces
+  // no se pinta el chat, para que sus mensajes no asomen ni un instante.
+  Map<String, String>? _blocked;
+  StreamSubscription<Map<String, String>>? _blockedSub;
+
   @override
   void initState() {
     super.initState();
     _messageController.addListener(_onTextChanged);
     _typingStream = _dbService.getTypingUsers();
     _checkAdminStatus();
+    final currentUser = _authService.currentUser;
+    if (currentUser != null) {
+      _blockedSub = _dbService.getBlockedUsers(currentUser.uid).listen(
+        (blocked) => setState(() => _blocked = blocked),
+        onError: (Object e) {
+          debugPrint('Error al leer los usuarios bloqueados: $e');
+          setState(() => _blocked ??= const {});
+        },
+      );
+    }
   }
 
   Future<void> _checkAdminStatus() async {
@@ -77,6 +94,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _messageController.dispose();
     _scrollController.dispose();
     _typingTimer?.cancel();
+    _blockedSub?.cancel();
     super.dispose();
   }
 
@@ -202,12 +220,18 @@ class _ChatScreenState extends State<ChatScreen> {
     return (pos.maxScrollExtent - pos.pixels) < 200;
   }
 
+  // Se denuncian y bloquean los mensajes de otros usuarios; los avisos del
+  // sistema no tienen a quién (sus autores se bloquean desde el ranking)
+  bool _canModerate(ChatMessage msg) =>
+      msg.userId != 'system' && msg.userId != _authService.currentUser?.uid;
+
   void _showReactionsMenu(ChatMessage msg) {
     final currentUser = _authService.currentUser;
     if (currentUser == null) return;
 
     final isMe = msg.userId == currentUser.uid;
     final canDelete = isMe || _isAdmin;
+    final canModerate = _canModerate(msg);
 
     showDialog<void>(
       context: context,
@@ -246,6 +270,29 @@ class _ChatScreenState extends State<ChatScreen> {
                   );
                 }).toList(),
               ),
+              if (canModerate) ...[
+                const Divider(color: Colors.white12, height: 24),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    reportToAdmin(this.context, uid: msg.userId, name: msg.displayName, message: msg);
+                  },
+                  icon: const Icon(Icons.flag_rounded, size: 18, color: Colors.orangeAccent),
+                  label: const Text('Denunciar mensaje', style: TextStyle(color: Colors.white)),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    confirmBlockUser(this.context, uid: msg.userId, name: msg.displayName);
+                  },
+                  icon: const Icon(Icons.block_rounded, size: 18, color: Colors.redAccent),
+                  label: Text(
+                    'Bloquear a ${msg.displayName}',
+                    style: const TextStyle(color: Colors.white),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
               if (canDelete) ...[
                 const Divider(color: Colors.white12, height: 24),
                 ElevatedButton.icon(
@@ -331,7 +378,8 @@ class _ChatScreenState extends State<ChatScreen> {
             child: StreamBuilder<List<ChatMessage>>(
               stream: _messagesStream,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                final blocked = _blocked;
+                if (snapshot.connectionState == ConnectionState.waiting || blocked == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
@@ -342,7 +390,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   );
                 }
-                final messages = snapshot.data ?? [];
+                final messages = (snapshot.data ?? [])
+                    .where((m) => !isFromBlockedUser(m, blocked))
+                    .toList();
 
                 // Auto-scroll inteligente: baja al final solo si es la carga
                 // inicial, si el usuario ya estaba abajo, o si el mensaje nuevo
@@ -402,13 +452,33 @@ class _ChatScreenState extends State<ChatScreen> {
                             children: [
                               // Nombre de usuario en mensajes de otros
                               if (!isMe)
-                                Text(
-                                  msg.displayName,
-                                  style: TextStyle(
-                                    color: Colors.brown[300],
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        msg.displayName,
+                                        style: TextStyle(
+                                          color: Colors.brown[300],
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    // Lo mismo que mantener pulsado, a la vista
+                                    if (_canModerate(msg))
+                                      IconButton(
+                                        onPressed: () => _showReactionsMenu(msg),
+                                        icon: Icon(Icons.more_vert_rounded, size: 16, color: Colors.grey[500]),
+                                        tooltip: 'Opciones del mensaje',
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.only(left: 8),
+                                        visualDensity: VisualDensity.compact,
+                                        style: IconButton.styleFrom(
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               if (!isMe) const SizedBox(height: 4),
 
@@ -542,6 +612,7 @@ class _ChatScreenState extends State<ChatScreen> {
             builder: (context, snapshot) {
               final typingMap = snapshot.data ?? {};
               typingMap.remove(currentUser.uid); // Excluir al propio usuario
+              typingMap.removeWhere((uid, _) => _blocked?.containsKey(uid) ?? true);
               if (typingMap.isEmpty) return const SizedBox.shrink();
 
               final names = typingMap.values.join(', ');

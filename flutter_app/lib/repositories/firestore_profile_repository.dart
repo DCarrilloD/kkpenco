@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'profile_repository.dart';
 
@@ -71,5 +74,28 @@ class FirestoreProfileRepository implements ProfileRepository {
     await _db.collection('users').doc(userId).set({
       'notifPrefs': prefs,
     }, SetOptions(merge: true));
+  }
+
+  // La copia local evita esperar a la red en cada arranque
+  @override
+  Future<bool> hasAcceptedTerms(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if ((prefs.getInt('terms_version_$userId') ?? 0) >= termsVersion) return true;
+    final data = (await _privateDataRef(userId).get()).data();
+    if ((data?['termsVersion'] as int? ?? 0) < termsVersion) return false;
+    await prefs.setInt('terms_version_$userId', termsVersion);
+    return true;
+  }
+
+  // No espera al servidor: sin conexión, Firestore encola la escritura
+  @override
+  Future<void> acceptTerms(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('terms_version_$userId', termsVersion);
+    unawaited(_privateDataRef(userId).set({
+      'termsVersion': termsVersion,
+      'termsAcceptedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)).catchError(
+        (Object e) => debugPrint('Error al guardar la aceptación de los términos: $e')));
   }
 }

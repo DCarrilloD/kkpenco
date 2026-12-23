@@ -225,6 +225,40 @@ service cloud.firestore {
                     && (request.auth.uid in resource.data.participants || isAdmin());
     }
 
+    // Denuncia de un mensaje del chat (con messageId) o de un usuario. La copia
+    // del mensaje tiene que ser fiel: el admin decide con ella.
+    function reportOk(reportId, data) {
+      let target = 'messageId' in data ? data.messageId : 'user_' + data.reportedUid;
+      return data.keys().hasOnly(['reporterUid', 'reportedUid', 'reportedName', 'reason',
+                                  'messageId', 'content', 'imageUrl', 'timestamp'])
+          && data.reporterUid == request.auth.uid
+          && data.reportedUid is string
+          && data.reportedUid != request.auth.uid
+          && reportId == request.auth.uid + '_' + target
+          && data.timestamp == request.time
+          // Los mismos que reportReasons (lib/models/content_report.dart)
+          && data.reason in ['Acoso o insultos', 'Contenido sexual o violento',
+                             'Odio o discriminación', 'Spam o engaño', 'Otro motivo']
+          && shortText(data, 'reportedName', 100)
+          && ('messageId' in data
+              ? reportedMessageOk(data)
+              : !data.keys().hasAny(['content', 'imageUrl']));
+    }
+
+    function reportedMessageOk(data) {
+      let message = get(/databases/$(database)/documents/chat/$(data.messageId)).data;
+      return message.userId == data.reportedUid
+          && data.content == message.content
+          && data.get('imageUrl', null) == message.get('metadata', {}).get('imagePath', null);
+    }
+
+    // Denuncias: las envía cualquiera (una por mensaje o usuario, y repetirla
+    // cambia el motivo), pero solo las ve y las retira el admin.
+    match /reports/{reportId} {
+      allow read, delete: if request.auth != null && isAdmin();
+      allow create, update: if request.auth != null && reportOk(reportId, request.resource.data);
+    }
+
     // Lista blanca de correos: solo administradores. La consulta al crear una
     // cuenta la hace la función checkWhitelist con el Admin SDK (SEG-1).
     match /authorized_emails/{email} {

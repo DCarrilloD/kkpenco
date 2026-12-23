@@ -132,14 +132,45 @@ describe('deleteMyAccount (BUG-11)', () => {
       db.doc('duels/d1').set({ participants: [uid, 'otra'], status: 'active' }),
       db.doc(`typing/${uid}`).set({ name: 'Carla' }),
       db.doc(`users/${uid}/private/data`).set({ email: 'carla@x.com', fcmTokens: ['t1'] }),
+      db.doc('reports/enviada').set({ reporterUid: uid, reportedUid: 'otra' }),
+      db.doc('reports/recibida').set({ reporterUid: 'otra', reportedUid: uid }),
+      db.doc('reports/ajena').set({ reporterUid: 'otra', reportedUid: 'otro' }),
     ]);
 
     await llamar('deleteMyAccount');
 
-    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', `typing/${uid}`, `users/${uid}`, `users/${uid}/private/data`]) {
+    assert.ok((await db.doc('reports/ajena').get()).exists);
+    for (const ruta of ['events/e1', 'chat/mio', 'chat/logro', 'duels/d1', 'reports/enviada', 'reports/recibida',`typing/${uid}`, `users/${uid}`, `users/${uid}/private/data`]) {
       assert.equal((await db.doc(ruta).get()).exists, false, `${ruta} debería haberse borrado`);
     }
     assert.ok((await db.doc('chat/ajeno').get()).exists);
+  });
+});
+
+describe('avisos y usuarios bloqueados', () => {
+  test('a quien ha bloqueado al autor no le llega el aviso de su mensaje', async (t) => {
+    // No hay emulador de FCM: se sustituye el envío en este proceso (la misma
+    // instancia de firebase-admin que usa functions/index.js)
+    const messaging = createRequire(new URL('../functions/index.js', import.meta.url))('firebase-admin').messaging();
+    const avisados = [];
+    t.mock.method(messaging, 'sendEachForMulticast', async ({ tokens }) => {
+      avisados.push(...tokens);
+      return { responses: tokens.map(() => ({ success: true })) };
+    });
+
+    const usuaria = (uid, privado) => Promise.all([
+      db.doc(`users/${uid}`).set({ username: uid, notifPrefs: { chat: true } }),
+      db.doc(`users/${uid}/private/data`).set({ fcmTokens: [`token-${uid}`], ...privado }),
+    ]);
+    await usuaria('autora');
+    await usuaria('amiga', { blockedUsers: { otra: 'Otra' } });
+    await usuaria('harta', { blockedUsers: { autora: 'Autora' } });
+    // Un cliente modificado no puede dejar sin avisos a los demás
+    await usuaria('trampas', { blockedUsers: 'autora' });
+
+    const mensaje = { userId: 'autora', username: 'Autora', content: 'hola', type: 'text' };
+    await cloudFunctions.onChatCreated.run({ data: { data: () => mensaje }, params: { msgId: 'm1' } });
+    assert.deepEqual(avisados.sort(), ['token-amiga', 'token-trampas']);
   });
 });
 
