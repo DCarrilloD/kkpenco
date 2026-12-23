@@ -40,7 +40,7 @@ El **2026-12-10** se trajeron aquí los cuatro planes que había en la raíz del
 | 2.3 / 2.4 Audio y cronómetro en segundo plano | `didChangeAppLifecycleState` en `juanito_mode_screen` y en `tracker_screen` | ✅ |
 | 2.5 GPS en cada arranque | `_getLastKnownLocation` + posición fresca solo al guardar | ✅ |
 | 2.6 Stats sin límite | `getAllEvents(limit: 2000)` | ✅ |
-| 3.1 Fallback de ubicación por IP | `ipwho.is` | ✅ |
+| 3.1 Fallback de ubicación por IP | `ipwho.is` | ✅ (retirado el 2026-12-23 por la política de Google Play) |
 | 3.2 Conectividad | `ConnectivityService` + `_OfflineBanner` | ✅ |
 | 3.3 "Escribiendo" pegado | Filtro de 8 s + tick de 3 s | ✅ |
 | 3.4 Robustez del widget | Timeouts + notificación de resultado | ✅ |

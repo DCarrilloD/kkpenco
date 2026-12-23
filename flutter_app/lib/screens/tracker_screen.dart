@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/error_messages.dart';
 import '../utils/text_limits.dart';
@@ -232,27 +230,6 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     }
   }
 
-  Future<Map<String, double>?> _getLocationByIP() async {
-    try {
-      // ipwho.is ofrece HTTPS en su tier gratuito (ip-api.com solo HTTP,
-      // bloqueado por la política cleartext de Android)
-      final response = await http
-          .get(Uri.parse('https://ipwho.is/'))
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          final double lat = (data['latitude'] as num).toDouble();
-          final double lon = (data['longitude'] as num).toDouble();
-          return {'latitude': lat, 'longitude': lon};
-        }
-      }
-    } catch (e) {
-      debugPrint('Error en fallback de IP: $e');
-    }
-    return null;
-  }
-
   // Ubicación de arranque con autolocalización: usa la última posición conocida
   // que la cachea el SO (coste cero, no enciende el GPS). No muestra snackbars
   // ni pide permiso: si no hay permiso o posición previa, simplemente no fija nada.
@@ -292,48 +269,21 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     try {
       HapticFeedback.lightImpact();
 
-      try {
-        // En el modo simulado, una posición de ejemplo (Madrid Río)
-        final position = await _location.current();
+      // En el modo simulado, una posición de ejemplo (Madrid Río)
+      final position = await _location.current();
 
-        if (!mounted) return;
-        setState(() {
-          _latitude = position.latitude;
-          _longitude = position.longitude;
-        });
+      if (!mounted) return;
+      setState(() {
+        _latitude = position.latitude;
+        _longitude = position.longitude;
+      });
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('📍 Ubicación fijada por GPS con éxito'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      } catch (gpsError) {
-        debugPrint('Fallo de GPS nativo: $gpsError. Activando fallback por IP...');
-        
-        // Intentar fallback por IP
-        final ipLocation = await _getLocationByIP();
-        if (!mounted) return;
-        if (ipLocation != null) {
-          setState(() {
-            _latitude = ipLocation['latitude'];
-            _longitude = ipLocation['longitude'];
-          });
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('🌐 GPS falló. Ubicación estimada por IP fijada con éxito.'),
-                backgroundColor: Colors.brown,
-              ),
-            );
-          }
-        } else {
-          throw Exception('${gpsError.toString().replaceFirst('Exception: ', '')} (Y el fallback de IP también falló).');
-        }
-      }
-
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('📍 Ubicación fijada por GPS con éxito'),
+          backgroundColor: Colors.green,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

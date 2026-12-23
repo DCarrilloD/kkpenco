@@ -21,6 +21,7 @@ import {
   getDocs,
   increment,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -400,6 +401,70 @@ describe('duels', () => {
   test('no se pueden cambiar los participantes', async () => {
     await assertFails(updateDoc(doc(como('ana'), 'duels/d1'), { participants: ['ana', 'carla'] }));
     await assertSucceeds(updateDoc(doc(como('bea'), 'duels/d1'), { status: 'active' }));
+  });
+});
+
+describe('reports', () => {
+  // m1 es un mensaje de ana que dice «hola»
+  const denuncia = (extra = {}) => ({
+    reporterUid: 'bea',
+    reportedUid: 'ana',
+    reportedName: 'Ana',
+    reason: 'Acoso o insultos',
+    messageId: 'm1',
+    content: 'hola',
+    timestamp: serverTimestamp(),
+    ...extra,
+  });
+  const deUsuario = (extra = {}) => {
+    const { messageId, content, ...resto } = denuncia();
+    return { ...resto, ...extra };
+  };
+
+  test('se puede denunciar un mensaje ajeno, y repetirlo cambia el motivo', async () => {
+    const ref = doc(como('bea'), 'reports/bea_m1');
+    await assertSucceeds(setDoc(ref, denuncia()));
+    await assertSucceeds(setDoc(ref, denuncia({ reason: 'Otro motivo' })));
+  });
+
+  test('una foto se denuncia con su URL', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'chat/foto'), {
+      userId: 'ana', content: 'foto', timestamp: Timestamp.now(), type: 'image',
+      metadata: { imagePath: 'https://x/1.jpg' },
+    }));
+    const ref = doc(como('bea'), 'reports/bea_foto');
+    const foto = { messageId: 'foto', content: 'foto' };
+    await assertFails(setDoc(ref, denuncia({ ...foto, imageUrl: 'https://x/otra.jpg' })));
+    await assertSucceeds(setDoc(ref, denuncia({ ...foto, imageUrl: 'https://x/1.jpg' })));
+  });
+
+  test('se puede denunciar a un usuario', async () => {
+    await assertSucceeds(setDoc(doc(como('bea'), 'reports/bea_user_ana'), deUsuario()));
+    await assertFails(setDoc(doc(como('bea'), 'reports/bea_user_ana'), deUsuario({ content: 'inventado' })));
+  });
+
+  test('no se puede falsear una denuncia', async () => {
+    const db = como('bea');
+    const ref = doc(db, 'reports/bea_m1');
+    await assertFails(setDoc(ref, denuncia({ content: 'algo que ana no dijo' })));
+    await assertFails(setDoc(ref, denuncia({ reportedUid: 'carla' })));
+    await assertFails(setDoc(ref, denuncia({ reporterUid: 'carla' })));
+    await assertFails(setDoc(ref, denuncia({ reason: 'porque sí' })));
+    await assertFails(setDoc(ref, denuncia({ timestamp: hace(60) })));
+    await assertFails(setDoc(ref, denuncia({ extra: 1 })));
+    await assertFails(setDoc(doc(db, 'reports/otro_id'), denuncia()));
+    await assertFails(setDoc(doc(db, 'reports/bea_nada'), denuncia({ messageId: 'nada' })));
+    await assertFails(setDoc(doc(anonimo(), 'reports/bea_m1'), denuncia()));
+  });
+
+  test('solo el admin ve y retira las denuncias', async () => {
+    await assertSucceeds(setDoc(doc(como('bea'), 'reports/bea_m1'), denuncia()));
+    for (const uid of ['ana', 'bea']) {
+      await assertFails(getDocs(collection(como(uid), 'reports')));
+      await assertFails(deleteDoc(doc(como(uid), 'reports/bea_m1')));
+    }
+    await assertSucceeds(getDocs(collection(como('admin'), 'reports')));
+    await assertSucceeds(deleteDoc(doc(como('admin'), 'reports/bea_m1')));
   });
 });
 

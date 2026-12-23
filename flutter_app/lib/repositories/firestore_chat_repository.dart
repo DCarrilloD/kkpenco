@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 
 import '../models/chat_message.dart';
 import 'chat_repository.dart';
@@ -60,8 +60,9 @@ class FirestoreChatRepository implements ChatRepository {
     if (message.type == 'image' && localPath != null && !localPath.startsWith('http')) {
       final storageRef = FirebaseStorage.instance
           .ref('chat_images/${message.userId}/${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await storageRef.putFile(
-        File(localPath),
+      // Bytes y no putFile: en web la ruta es una URL blob:, no un archivo
+      await storageRef.putData(
+        await XFile(localPath).readAsBytes(),
         SettableMetadata(contentType: 'image/jpeg'),
       );
       final downloadUrl = await storageRef.getDownloadURL();

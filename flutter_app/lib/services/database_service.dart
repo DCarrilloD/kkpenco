@@ -6,6 +6,7 @@ import 'auth_service.dart'; // Para leer useMockData
 import '../models/app_user.dart';
 import '../models/event.dart';
 import '../models/chat_message.dart';
+import '../models/content_report.dart';
 import '../models/monthly_stat.dart';
 import '../repositories/admin_repository.dart';
 import '../repositories/chat_repository.dart';
@@ -17,13 +18,16 @@ import '../repositories/firestore_chat_repository.dart';
 import '../repositories/firestore_duel_repository.dart';
 import '../repositories/firestore_economy_repository.dart';
 import '../repositories/firestore_event_repository.dart';
+import '../repositories/firestore_moderation_repository.dart';
 import '../repositories/firestore_profile_repository.dart';
 import '../repositories/mock_admin_repository.dart';
 import '../repositories/mock_chat_repository.dart';
 import '../repositories/mock_duel_repository.dart';
 import '../repositories/mock_economy_repository.dart';
 import '../repositories/mock_event_repository.dart';
+import '../repositories/mock_moderation_repository.dart';
 import '../repositories/mock_profile_repository.dart';
+import '../repositories/moderation_repository.dart';
 import '../repositories/profile_repository.dart';
 
 /// Fachada de datos: cada dominio vive en su repositorio (lib/repositories/)
@@ -204,7 +208,30 @@ class DatabaseService {
 
   Stream<Map<String, String>> getTypingUsers() => _chat.getTypingUsers();
 
-  // --- PERFIL: título, notificaciones push y tokens FCM (ProfileRepository) ---
+  // --- MODERACIÓN: bloqueos y denuncias (ModerationRepository) ---
+
+  static final ModerationRepository _firestoreModeration = FirestoreModerationRepository();
+  static final ModerationRepository _mockModeration = MockModerationRepository();
+
+  /// Se elige en cada llamada: los tests cambian `useMockData` en caliente.
+  ModerationRepository get _moderation => useMockData ? _mockModeration : _firestoreModeration;
+
+  Stream<Map<String, String>> getBlockedUsers(String userId) =>
+      _moderation.getBlockedUsers(userId);
+
+  Future<void> blockUser(String userId, String blockedUid, String blockedName) =>
+      _moderation.blockUser(userId, blockedUid, blockedName);
+
+  Future<void> unblockUser(String userId, String blockedUid) =>
+      _moderation.unblockUser(userId, blockedUid);
+
+  Future<void> sendReport(ContentReport report) => _moderation.sendReport(report);
+
+  Stream<List<ContentReport>> getReports() => _moderation.getReports();
+
+  Future<void> dismissReport(String reportId) => _moderation.dismissReport(reportId);
+
+  // --- PERFIL: título, notificaciones push, tokens FCM y términos (ProfileRepository) ---
 
   static final ProfileRepository _firestoreProfile = FirestoreProfileRepository();
   static final ProfileRepository _mockProfile = MockProfileRepository(
@@ -231,6 +258,10 @@ class DatabaseService {
 
   Future<void> updateNotificationPrefs(String userId, Map<String, bool> prefs) =>
       _profile.updateNotificationPrefs(userId, prefs);
+
+  Future<bool> hasAcceptedTerms(String userId) => _profile.hasAcceptedTerms(userId);
+
+  Future<void> acceptTerms(String userId) => _profile.acceptTerms(userId);
 
   // --- ECONOMÍA: K$, tienda del Modo Juanito y logros (EconomyRepository) ---
 
@@ -328,6 +359,8 @@ class DatabaseService {
     await prefs.remove('unlocked_achievements_$uid');
     await prefs.remove('equipped_title_$uid');
     await prefs.remove('chat_rewards_$uid');
+    await prefs.remove('blocked_users_$uid');
+    await prefs.remove('terms_version_$uid');
     _mockEvents.save();
   }
 }

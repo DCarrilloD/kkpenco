@@ -22,6 +22,7 @@ aliases: [Chat, COS, chat_screen.dart]
 - **Reacciones con emoji**: un toque largo abre el menú con 6 emojis fijos (👍 💩 😂 🔥 👏 👑). Funciona como interruptor (pones o quitas la tuya). Al quitar la última, la clave se borra y no queda «👍 0» (BUG-7, Fase 1). Hay +2 kcoins por reacción añadida, hasta 10 al día, y con 10 reacciones, `critic`. Se hace en una transacción sobre `reactions` y `users.reactionsCount`. Desde la Fase 4, las reglas solo dejan tocar un emoji por escritura y solo el uid propio (SEG-3).
 - **"Escribiendo…"**: `typing/{uid}` se escribe al teclear, con *debounce*, y se borra al parar o al salir. Los lectores filtran los docs de menos de 8 s, con un tick de 3 s para que no se queden pegados (fix v1 3.3). Lo muestra un `_TypingBubble` animado.
 - **Borrar** mensaje: el autor o un admin (en cliente y en reglas).
+- **Denunciar y bloquear** (requisito de Google Play, 2026-12-23): en los mensajes ajenos, el toque largo o los tres puntos junto al nombre abren «Denunciar mensaje» y «Bloquear a X». Los mensajes de un bloqueado, su «escribiendo…» y los avisos de sistema que provoca (`senderUid`) dejan de verse (`isFromBlockedUser`). El chat no se pinta hasta saber a quién se ha bloqueado. Se desbloquea en Perfil → «Privacidad y normas».
 - **Push** de chat: desactivado por defecto (opt-in). Ver [[Notificaciones push]].
 
 ## Mensajes de sistema que aparecen

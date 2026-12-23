@@ -105,6 +105,11 @@ async function notifyUsers({
     if (!snap.exists) return;
     const u = snap.data();
     if (!prefEnabled(u, prefKey)) return;
+    // Quien provoca el aviso va en excludeUids: a quien lo ha bloqueado
+    // tampoco le llega. `hasOwn` y no `in`: el campo lo escribe el cliente, y
+    // con un texto `in` lanzaría un error y dejaría a todos sin aviso
+    const blocked = privates[i].get("blockedUsers") || {};
+    if (excludeUids.some((uid) => Object.hasOwn(blocked, uid))) return;
     for (const token of tokensOf(u, privates[i].data())) {
       targets.push({ uid: snap.id, token });
     }
@@ -245,8 +250,10 @@ exports.deleteMyAccount = onCall(async (request) => {
   try {
     // 1. Referencias a borrar: eventos, monthly_stats, mensajes de chat (los
     // suyos y los de sistema que firmó, p. ej. logros compartidos), duelos en
-    // los que participa, su indicador de «escribiendo» y su doc de usuario.
-    const [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap] =
+    // los que participa, denuncias que envió o recibió, su indicador de
+    // «escribiendo» y su doc de usuario.
+    const [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap,
+      sentReportsSnap, receivedReportsSnap] =
       await Promise.all([
         db.collection("events").where("userId", "==", uid).get(),
         db.collection("users").doc(uid).collection("monthly_stats").get(),
@@ -254,6 +261,8 @@ exports.deleteMyAccount = onCall(async (request) => {
         db.collection("chat").where("userId", "==", uid).get(),
         db.collection("chat").where("senderUid", "==", uid).get(),
         db.collection("duels").where("participants", "array-contains", uid).get(),
+        db.collection("reports").where("reporterUid", "==", uid).get(),
+        db.collection("reports").where("reportedUid", "==", uid).get(),
       ]);
 
     // Un Set evita borrar dos veces el mismo doc (dos consultas de chat)
@@ -265,7 +274,8 @@ exports.deleteMyAccount = onCall(async (request) => {
         refs.push(ref);
       }
     };
-    [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap].forEach((s) =>
+    [eventsSnap, statsSnap, privateSnap, chatSnap, systemChatSnap, duelsSnap,
+      sentReportsSnap, receivedReportsSnap].forEach((s) =>
       s.docs.forEach((d) => add(d.ref))
     );
     add(db.collection("typing").doc(uid));

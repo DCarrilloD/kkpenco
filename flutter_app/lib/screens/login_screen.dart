@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../utils/text_limits.dart';
 import '../widgets/responsive_layout.dart';
 import '../services/auth_service.dart';
+import 'legal_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -333,6 +334,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           : '¿No tienes cuenta? Regístrate aquí',
                     ),
                   ),
+                  const LegalLinks(),
                 ],
               ),
             ),

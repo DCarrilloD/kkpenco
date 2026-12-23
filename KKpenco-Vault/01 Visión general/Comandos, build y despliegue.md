@@ -10,22 +10,37 @@ flutter pub get                          # instalar dependencias
 flutter run -d windows                   # Windows → modo mock automático, sin Firebase
 flutter run                              # Android (dispositivo/emulador) → Firebase real
 flutter analyze                          # lint (flutter_lints 6 + strict-casts/inference/raw-types)
-flutter test                             # 151 tests, todos en modo mock
+flutter test                             # 221 tests, todos en modo mock
 flutter test test/admin_logic_test.dart  # un solo fichero
 ```
 Los tests de reglas y de Cloud Functions van aparte, con los emuladores: ver [[Tests]].
 
 ## Release Android
 ```bash
-flutter build apk --release              # APK (lo que genera la CI)
-flutter build appbundle --release        # AAB para Play Console
+flutter build apk --release --dart-define-from-file=dart_defines.json        # APK
+flutter build appbundle --release --dart-define-from-file=dart_defines.json  # AAB para Play Console
 ```
+- **Key del mapa:** `flutter_app/dart_defines.json` (en `.gitignore`, solo en local, porque el repo es público) contiene `{"CARTO_API_KEY": "…"}`. Sin ella la app compila igual, pero el fondo del [[Mapa de calor y conquista mundial]] sale con el aviso «API KEY REQUIRED».
+- **El APK de la CI no sirve para repartir:** va firmado con la clave debug del runner, que no está registrada en Firebase (falla el login con Google), y no lleva la key del mapa.
 - La versión sale de `pubspec.yaml` (`version: X.Y.Z+N`). Cada release lleva su propio commit, `chore(release): version …`.
 - En la raíz quedan los `.aab` subidos: `5.2.3+11`, `5.3.0+12` y `5.4.0+13`. Están ignorados por git.
 - **Firma:** `android/key.properties` + `android/app/kkpenco-key.jks`. Los dos están en `.gitignore` y solo existen en local. Ver [[Configuración Android y firma]].
 - **Compilar en local (Windows):** con el Java 17 del PATH; el `jbr` de Android Studio ya es JDK 25 y Gradle 8.14 no lo admite. Con el proyecto en `G:` y la caché de pub en `C:`, la compilación incremental de Kotlin falla («different roots»): usar `flutter build apk --release --android-project-arg=kotlin.incremental=false`. En la CI no pasa.
 - `flutter build windows` necesita el **Modo de desarrollador** de Windows (enlaces simbólicos de los plugins).
 - **Distribución:** Play Console, prueba interna. Play App Signing vuelve a firmar con la clave de Google, así que su SHA también tiene que estar registrada en Firebase para que funcione Google Sign-In.
+
+## Web para iPhone (sin publicar)
+Los usuarios de iPhone entrarán por una web instalable (Safari → Compartir → «Añadir a pantalla de inicio») en Firebase Hosting. El código está adaptado y `firebase.json` tiene la sección `hosting`, pero **no se ha desplegado**.
+```bash
+flutter build web --release --dart-define-from-file=dart_defines.json   # genera build/web
+```
+- **Plataforma:** en web, `defaultTargetPlatform` devuelve el sistema del visitante (iOS en un iPhone). Para lo que solo existe en la app nativa hay que comprobar también `!kIsWeb`; si no, la app se queda en blanco al arrancar.
+- **Archivos:** en web no hay `dart:io`. Las fotos van como bytes, y las exportaciones pasan por `lib/utils/share_file.dart`.
+- **Google:** en web se entra con `signInWithPopup`.
+- **No hay en web:** huella, widgets de escritorio, Crashlytics ni notificaciones push (estas quedan para una segunda fase: *service worker* y clave VAPID).
+- **App Check:** la web no lo activa. Antes de exigirlo hay que registrar un proveedor web (reCAPTCHA), o la web dejará de funcionar.
+- **Key del mapa:** en la web queda a la vista de cualquiera. Antes de publicar, usar otra key de CARTO limitada al dominio.
+- **Antes de publicar:** cerrar el registro con `checkWhitelist`, porque la web la puede abrir cualquiera.
 
 ## Firebase (desde `flutter_app/`)
 ```bash
@@ -47,6 +62,14 @@ Al cerrar la Fase 7 nada del plan estaba desplegado. El **2026-12-16** se hicier
 6. **App Check**: registrar Play Integrity (con la SHA-256) en la app `com.kkpenco.app` y **no** exigirlo hasta que las métricas muestren tokens verificados desde el APK real: con un APK instalado a mano, Play Integrity puede fallar.
 7. `anonymous: false` de `firebase.json` solo se aplica con `firebase deploy --only auth`, o desactivándolo a mano en la consola.
 8. Restringir la API key por paquete y SHA-1 en Google Cloud (SEG-9, manual).
+
+### Requisitos de Google Play (2026-12-23)
+Tenía que ir **antes** de repartir la app nueva: con las reglas anteriores denunciar fallaba, y con las Functions anteriores seguían llegando los avisos de los bloqueados.
+1. ✅ (2026-12-23) `firebase deploy --only firestore:rules` (colección `reports`).
+2. ✅ (2026-12-23) `firebase deploy --only functions:deleteMyAccount,functions:onEventCreated,functions:onChatCreated,functions:onDuelCreated,functions:onDuelUpdated`.
+3. ⏳ Asignar un admin: sin él nadie puede leer las denuncias.
+
+Lo que falta para publicar está en [[Pendientes, riesgos y hallazgos#Pendientes para publicar en Google Play]].
 
 > [!tip] Antes de desplegar, `git status`
 > Un `firebase init` sin commitear (2026-09-17) llegó a sobrescribir las reglas, los índices y `firebase.json`, y se restauró el 2026-12-10. Antes de un deploy, comprueba que esos ficheros no tienen cambios inesperados. Ver [[Pendientes, riesgos y hallazgos#✅ 1. Configuración de Firebase sobrescrita en el working tree (resuelto)]].

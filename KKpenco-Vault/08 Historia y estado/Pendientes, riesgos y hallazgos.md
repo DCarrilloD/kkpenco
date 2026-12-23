@@ -122,6 +122,18 @@ El dueño puede escribir cualquier campo de su doc salvo `role` (`kcoins`, `poop
 
   Si producción tuviera la plantilla, desde `flutter_app/`: `firebase deploy --only firestore:rules,firestore:indexes`.
 
+## Pendientes para publicar en Google Play
+- [x] Denunciar mensajes y usuarios, y bloquear (2026-12-23)
+- [x] Desplegar las reglas y las Functions (2026-12-23)
+- [x] Aceptar los términos antes de entrar (2026-12-23)
+- [x] Política de privacidad y términos dentro de la app (2026-12-23). Falta que el responsable los revise
+- [x] No usar la ubicación por IP (2026-12-23)
+- [ ] **URL pública** de la política de privacidad: Play Console la exige
+- [ ] **URL pública** para pedir el borrado de la cuenta
+- [ ] Asignar un admin: sin él nadie puede leer las denuncias
+- [ ] Versión nueva del AAB: la 5.4.4+20 no lleva nada de esto
+- [ ] Comprobar la región del bucket de Storage: la política dice que los servidores están en Estados Unidos (Firestore y las Functions sí, en `us-central1`)
+
 ## Pendientes heredados de los planes
 Ver [[Resumen y estado de los planes]]:
 - [ ] Prueba E2E manual en un Android real

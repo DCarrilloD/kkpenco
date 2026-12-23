@@ -25,7 +25,7 @@ aliases: [Autenticación, auth_service.dart, Google Sign-In]
 | `usesPassword` | Si la cuenta entra con contraseña (proveedor `password`) |
 | `supportsGoogleSignIn` / `simulatesBiometrics` | Capacidades que la UI consulta en vez de leer `useMockData` (`false`/`true` en mock) |
 | `syncEmailWithFirestore()` | Al arrancar: copia el email de Auth (la fuente de verdad) a `private/data` |
-| `syncDisplayNameFromFirestore()` | Al arrancar: si `displayName` de Auth está vacío, lo recupera de `username` en Firestore (la fuente de verdad) |
+| `syncDisplayNameFromFirestore()` | Al arrancar: si `displayName` de Auth está vacío, lo recupera de `username` en Firestore (la fuente de verdad). Si lo que falta es el `username` de un perfil que ya existe, lo completa con el de Auth |
 | `isBiometricEnabled` / `setBiometricEnabled` | Preferencia local `biometrics_enabled` |
 
 ## Fuentes de verdad

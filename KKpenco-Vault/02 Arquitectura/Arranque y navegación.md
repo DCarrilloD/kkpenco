@@ -17,7 +17,7 @@ Todo está en `lib/main.dart` (744 líneas).
 ## `AuthWrapper`
 Un `StreamBuilder<AppUser?>` sobre `AuthService().userChanges`:
 - Sin usuario → `LoginScreen` (email/contraseña, registro y "Continuar con Google").
-- Con usuario → `MainNavigationScreen`.
+- Con usuario → `TermsGate` (`terms_gate.dart`) → `MainNavigationScreen`. La puerta pide aceptar los términos (con 14 años o más) y consentir el guardado de datos de salud; no aceptar cierra la sesión. La aceptación se guarda en `private/data` y en el móvil. Al subir `termsVersion` (`profile_repository.dart`) se vuelve a pedir a todos.
 - Mientras el stream no esté activo, muestra un spinner. En mock decide directamente con `currentUser`.
 
 ## `MainNavigationScreen`: el shell de 4 pestañas

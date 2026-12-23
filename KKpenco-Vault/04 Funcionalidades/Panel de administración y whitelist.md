@@ -18,6 +18,7 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 | Borrar docs de `users` | reglas |
 | Exportar el CSV con **todas** las KKs del grupo | Perfil |
 | Gestionar la lista blanca | Este panel |
+| Revisar las denuncias | Este panel: botón «Denuncias (N)» |
 | Lanzar la migración de privacidad (`migratePrivacy`) | Este panel: botón «Migrar datos privados (una vez)» |
 
 ## Lista blanca (`authorized_emails`)
@@ -25,6 +26,11 @@ En la consola de Firestore, poner `users/{uid}.role = 'admin'`. Ni el registro n
 - **Autorizar**: email + rol (`user`/`admin`). Rechaza duplicados.
 - **Revocar**: borra el doc (con confirmación). No borra la cuenta si ya existe: solo impide registrarse a quien aún no lo hizo.
 - La columna `registered` la marca la Function `checkWhitelist` cuando ese email crea su cuenta.
+
+## Denuncias (`reports`)
+`ReportsScreen` (`reports_screen.dart`) lista las denuncias con el motivo, la copia del texto o la foto y el UID denunciado. **Borrar mensaje** lo quita del chat y retira la denuncia; **Descartar** solo la retira.
+- El admin **no recibe un aviso push**: tiene que mirar el panel.
+- **Expulsar** a alguien se hace a mano en la consola de Firebase, con el UID.
 
 ## Migración de privacidad (Fase 4)
 El botón **«Migrar datos privados (una vez)»** llama a la Cloud Function `migratePrivacy`. Se lanza una vez después de desplegar: mueve el email y el token FCM de cada perfil a `private/data` y redondea las coordenadas antiguas a ~1 km. Muestra cuántos perfiles, KKs y mensajes migró; si hubo fallos, pide repetirla. Ver [[Cloud Functions]].

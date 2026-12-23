@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../utils/error_messages.dart';
+import '../models/content_report.dart';
 import '../services/database_service.dart';
+import 'reports_screen.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -19,6 +21,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // Cacheado en un campo: crearlo en build re-suscribía a Firestore en cada
   // rebuild (cada setState del formulario)
   late final Stream<List<Map<String, dynamic>>> _emailsStream = _dbService.getAuthorizedEmails();
+  late final Stream<List<ContentReport>> _reportsStream = _dbService.getReports();
 
   @override
   void dispose() {
@@ -155,6 +158,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              StreamBuilder<List<ContentReport>>(
+                stream: _reportsStream,
+                builder: (context, snapshot) {
+                  final count = snapshot.data?.length ?? 0;
+                  return OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (context) => const ReportsScreen()),
+                    ),
+                    icon: const Icon(Icons.flag_rounded),
+                    label: Text(count == 0 ? 'Denuncias' : 'Denuncias ($count)'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: count == 0 ? Colors.grey : Colors.orangeAccent,
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
               _AddAuthorizedUserForm(
                 formKey: _formKey,
                 emailController: _emailController,

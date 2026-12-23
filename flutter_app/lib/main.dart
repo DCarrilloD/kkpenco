@@ -20,17 +20,23 @@ import 'services/connectivity_service.dart';
 import 'services/widget_data_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
+import 'screens/terms_gate.dart';
 import 'screens/tracker_screen.dart';
 import 'screens/ranking_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/profile_screen.dart';
+
+/// La app instalada de Android. En web no basta con [defaultTargetPlatform]: es
+/// el sistema de quien abre la página, y allí no existen los plugins nativos.
+bool get _isAndroidApp =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 /// App Check (SEG-1). Mientras no se active la aplicación en la consola
 /// (Firebase → App Check) solo mide; después Firestore, Storage y Functions
 /// rechazan las peticiones sin un token válido. En debug usa el proveedor de
 /// depuración: su token sale en el log y hay que registrarlo en la consola.
 Future<void> _activateAppCheck() async {
-  if (defaultTargetPlatform != TargetPlatform.android) return;
+  if (!_isAndroidApp) return;
   try {
     await FirebaseAppCheck.instance.activate(
       providerAndroid: kDebugMode
@@ -233,7 +239,7 @@ Future<void> _showWidgetNotification(String title, String body) async {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (defaultTargetPlatform == TargetPlatform.android) {
+  if (_isAndroidApp) {
     try {
       await FlutterDisplayMode.setLowRefreshRate(); // Forzar 60Hz por defecto para ahorrar batería
     } catch (e) {
@@ -242,7 +248,7 @@ void main() async {
   }
 
   // Registro del callback interactivo del Widget de Escritorio (solo Android e iOS)
-  if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+  if (_isAndroidApp || (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)) {
     await HomeWidget.registerInteractivityCallback(interactiveCallback);
   }
 
@@ -283,7 +289,7 @@ Future<bool> _initFirebase() async {
 void _startApp() {
   // Registrar el handler de mensajes push en segundo plano. Debe hacerse
   // antes de runApp, y solo con Firebase disponible (Android, no simulación).
-  if (defaultTargetPlatform == TargetPlatform.android && !useMockData) {
+  if (_isAndroidApp && !useMockData) {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     // Crashlytics: errores de Flutter y asíncronos no capturados. En debug no
@@ -393,7 +399,11 @@ class AuthWrapper extends StatelessWidget {
           if (user == null) {
             return const LoginScreen();
           } else {
-            return const MainNavigationScreen();
+            return TermsGate(
+              key: ValueKey(user.uid),
+              uid: user.uid,
+              child: const MainNavigationScreen(),
+            );
           }
         }
 
@@ -460,7 +470,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Single
     WidgetDataService.refresh();
     // Deep links de los widgets: kkpenco://open?tab=N[&trono=1] (tanto si la
     // app arranca desde el widget como si ya estaba abierta)
-    if (!useMockData && defaultTargetPlatform == TargetPlatform.android) {
+    if (!useMockData && _isAndroidApp) {
       HomeWidget.initiallyLaunchedFromHomeWidget().then(_handleWidgetLaunch);
       _widgetClickSub = HomeWidget.widgetClicked.listen(_handleWidgetLaunch);
     }

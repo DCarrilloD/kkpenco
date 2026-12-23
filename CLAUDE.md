@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 KKpenco is a humorous social "poop tracker" Flutter app (Spanish-language UI) backed by Firebase (Auth, Firestore, Storage, Messaging, Cloud Functions, App Check, Crashlytics). It is a rewrite of an older Flet/Python app. The actual Flutter project lives in `flutter_app/`: run all commands from that directory. Full documentation, in Spanish, lives in the Obsidian vault `KKpenco-Vault/` (entry point: `00 Inicio.md`).
 
-**Deployment status:** on 2026-12-16 the Firestore rules of phases 1-7 and eight Cloud Functions were deployed (`deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`, `onEventCreated`, `restoreBackup`, `closeExpiredDuels`, `migratePrivacy`). Still NOT deployed: `checkWhitelist` (the project is not on Identity Platform yet, so registration is not restricted to the whitelist), App Check enforcement, `anonymous: false` and the API key restriction. The new APK has to be distributed, and then the admin runs «Migrar datos privados». The remaining steps, in order, are in `01 Visión general/Comandos, build y despliegue.md`.
+**Deployment status:** on 2026-12-16 the Firestore rules of phases 1-7 and eight Cloud Functions were deployed (`deleteMyAccount`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`, `onEventCreated`, `restoreBackup`, `closeExpiredDuels`, `migratePrivacy`). On 2026-12-23 the rules (`reports` collection) and the five push/account functions were redeployed for the Google Play requirements. Still NOT deployed: Hosting (the iPhone web app), `checkWhitelist` (the project is not on Identity Platform yet, so registration is not restricted to the whitelist), App Check enforcement, `anonymous: false` and the API key restriction. The new APK has to be distributed, and then the admin runs «Migrar datos privados». The remaining steps, in order, are in `01 Visión general/Comandos, build y despliegue.md`.
 
 CI: `.github/workflows/build.yml` has two jobs, pinned to Flutter 3.44.4:
 - `build` (Java 17): `flutter pub get` → `analyze --no-fatal-infos` → `test --coverage` (with a minimum line coverage of `lib/`, `MIN_COVERAGE`) → `build apk --release`, and uploads the APK.
@@ -43,10 +43,10 @@ Screens never read `useMockData`: the choice lives in the services and repositor
 
 ### Data layer
 
-- `lib/services/database_service.dart` (~340 lines) is a facade. Each domain lives in `lib/repositories/`: an abstract `X_repository.dart` (interface plus shared pure helpers), a `firestore_X_repository.dart` and a `mock_X_repository.dart`. Domains: events (ranking, streaks, monthly stats, backups), economy (Kakadólares, chat rewards with a daily cap, skins), chat (reactions, typing presence), duels, admin (roles, email whitelist), profile (titles, notification prefs, FCM tokens).
+- `lib/services/database_service.dart` (~340 lines) is a facade. Each domain lives in `lib/repositories/`: an abstract `X_repository.dart` (interface plus shared pure helpers), a `firestore_X_repository.dart` and a `mock_X_repository.dart`. Domains: events (ranking, streaks, monthly stats, backups), economy (Kakadólares, chat rewards with a daily cap, skins), chat (reactions, typing presence), duels, admin (roles, email whitelist), profile (titles, notification prefs, FCM tokens, accepted terms), moderation (blocked users, reports).
 - The facade holds one static instance of each implementation and picks one on every call (`useMockData ? _mockX : _firestoreX`), because tests flip the flag at runtime. Repositories get their dependencies through constructor callbacks. Tests instantiate the mock repositories directly.
 - Mock repositories keep their state in memory with broadcast `StreamController`s, and persist events, rankings and chat in `SharedPreferences` (`mock_events`, `mock_rankings`, `mock_chat`).
-- Firestore collections: `events`, `chat`, `typing`, `duels`, `authorized_emails`, and `users` (with the `monthly_stats` subcollection, and `private/data` for what only the owner can read: email and FCM tokens).
+- Firestore collections: `events`, `chat`, `typing`, `duels`, `reports` (user reports, admin-only read), `authorized_emails`, and `users` (with the `monthly_stats` subcollection, and `private/data` for what only the owner can read: email, FCM tokens, blocked users and accepted terms version).
 - `lib/services/auth_service.dart` handles auth and user profiles. New users are always created with `role: 'user'`; the first admin is promoted by hand in the Firebase console. Registration is restricted to the email whitelist by the `checkWhitelist` blocking function, server-side. Roles are enforced client-side (`isAdminUser`) and in `flutter_app/firestore.rules` (e.g., users cannot change their own role; event owners can delete events only within 5 minutes).
 - Cloud Functions (`functions/index.js`, Node 22): push notifications (`onEventCreated`, `onChatCreated`, `onDuelCreated`, `onDuelUpdated`), callables (`deleteMyAccount`, `restoreBackup`, `migratePrivacy`), the daily `closeExpiredDuels` and `checkWhitelist`.
 - Domain model: `KKEvent` in `lib/models/event.dart` with Spanish-named enums (`Consistency`, `PoopColor`, `LocationTag`) that serialize by `displayName`. Event weight is computed via `KKEvent.calculateWeight`.
@@ -55,7 +55,7 @@ Screens never read `useMockData`: the choice lives in the services and repositor
 
 Plain `StatefulWidget`s with services instantiated directly (`DatabaseService()`, `AuthService()`: they are cheap wrappers over static state). There is no state-management library (the dormant Riverpod setup was removed in Phase 7).
 
-There is no router. `main.dart` contains `AuthWrapper` (login vs. main) and `MainNavigationScreen`, a 4-tab shell (Tracker, Ranking, COS Chat, Perfil). Tabs are mounted lazily and kept alive in an `IndexedStack`; switching tabs plays a `FadeTransition` + `ScaleTransition`.
+There is no router. `main.dart` contains `AuthWrapper` (login vs. main; the main shell is wrapped in `TermsGate`, which blocks it until the user accepts the current `termsVersion`) and `MainNavigationScreen`, a 4-tab shell (Tracker, Ranking, COS Chat, Perfil). Tabs are mounted lazily and kept alive in an `IndexedStack`; switching tabs plays a `FadeTransition` + `ScaleTransition`.
 
 ### Juanito Mode minigames (Flame Engine)
 
@@ -67,6 +67,7 @@ There is no router. `main.dart` contains `AuthWrapper` (login vs. main) and `Mai
 
 ### Conventions
 
+- Legal texts live in `lib/utils/legal_texts.dart`. If a change affects what data is collected or who sees it, update them, and bump `termsVersion` (`profile_repository.dart`) when users must accept again.
 - UI strings and code comments are in Spanish; keep new user-facing text in Spanish.
 - The analyzer runs with `strict-casts`, `strict-inference` and `strict-raw-types`: cast values read from `Map<String, dynamic>` explicitly.
 - Firebase project: `kkpenco-app-2026` (Android + web configured; Windows intentionally has no Firebase config, which is what triggers mock mode).

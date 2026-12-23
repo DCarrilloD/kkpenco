@@ -47,5 +47,8 @@ app.*.map.json
 # Generado en CI para medir la cobertura de todo lib/
 /test/coverage_helper_test.dart
 
+# API key de CARTO (mapas), se pasa con --dart-define-from-file
+/dart_defines.json
+
 # Dependencias de los tests de reglas de Firestore
 /rules_tests/node_modules/

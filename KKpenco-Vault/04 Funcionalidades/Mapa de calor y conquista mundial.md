@@ -9,7 +9,7 @@ aliases: [HeatmapScreen, Mapa, Conquista mundial]
 ## Datos
 - `getRecentGroupEvents()`: las 2000 KKs más recientes del grupo, filtrando las que tienen coordenadas. Viene de una **caché en memoria de 10 minutos** compartida con el [[Panel de estadísticas]] (REN-3, Fase 6): antes cada apertura leía 1500-2000 docs. Registrar o borrar una KK la invalida, y el botón de refrescar del mapa la salta.
 - Las coordenadas están redondeadas a ~1 km (SEG-4, Fase 4), así que el mapa ya no delata casas ni trabajos.
-- Mapa con `flutter_map` 8 y teselas de OpenStreetMap.
+- Mapa con `flutter_map` 8 y teselas de **CARTO** (estilo Dark Matter, con datos de OpenStreetMap). Desde el 2026-09-25 CARTO exige una API key: se pasa al compilar, ver [[Comandos, build y despliegue]]. Es gratis para uso no comercial hasta 5 millones de teselas al mes, y obliga a mostrar el crédito «© OpenStreetMap contributors, © CARTO», que va arriba a la derecha en los dos mapas.
 
 ## Pestaña 1: mapa de calor local y territorios
 - Muestra la densidad de KKs del grupo.
