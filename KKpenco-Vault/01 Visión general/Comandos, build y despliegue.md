@@ -29,6 +29,19 @@ flutter build appbundle --release --dart-define-from-file=dart_defines.json  # A
 - `flutter build windows` necesita el **Modo de desarrollador** de Windows (enlaces simbólicos de los plugins).
 - **Distribución:** Play Console, prueba interna. Play App Signing vuelve a firmar con la clave de Google, así que su SHA también tiene que estar registrada en Firebase para que funcione Google Sign-In.
 
+## Web para iPhone (sin publicar)
+Los usuarios de iPhone entrarán por una web instalable (Safari → Compartir → «Añadir a pantalla de inicio») en Firebase Hosting. El código está adaptado y `firebase.json` tiene la sección `hosting`, pero **no se ha desplegado**.
+```bash
+flutter build web --release --dart-define-from-file=dart_defines.json   # genera build/web
+```
+- **Plataforma:** en web, `defaultTargetPlatform` devuelve el sistema del visitante (iOS en un iPhone). Para lo que solo existe en la app nativa hay que comprobar también `!kIsWeb`; si no, la app se queda en blanco al arrancar.
+- **Archivos:** en web no hay `dart:io`. Las fotos van como bytes, y las exportaciones pasan por `lib/utils/share_file.dart`.
+- **Google:** en web se entra con `signInWithPopup`.
+- **No hay en web:** huella, widgets de escritorio, Crashlytics ni notificaciones push (estas quedan para una segunda fase: *service worker* y clave VAPID).
+- **App Check:** la web no lo activa. Antes de exigirlo hay que registrar un proveedor web (reCAPTCHA), o la web dejará de funcionar.
+- **Key del mapa:** en la web queda a la vista de cualquiera. Antes de publicar, usar otra key de CARTO limitada al dominio.
+- **Antes de publicar:** cerrar el registro con `checkWhitelist`, porque la web la puede abrir cualquiera.
+
 ## Firebase (desde `flutter_app/`)
 ```bash
 firebase deploy --only firestore:rules      # reglas de Firestore

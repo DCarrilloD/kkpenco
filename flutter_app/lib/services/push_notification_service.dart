@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../firebase_options.dart';
@@ -43,8 +44,11 @@ class PushNotificationService {
 
   bool _initialized = false;
 
+  // En web harían falta un service worker y una clave VAPID (pendiente)
+  bool get _unavailable => useMockData || kIsWeb;
+
   Future<void> init() async {
-    if (_initialized || useMockData) return;
+    if (_initialized || _unavailable) return;
 
     // Solicitar permisos en iOS y Android 13+
     NotificationSettings settings = await _firebaseMessaging.requestPermission(
@@ -93,7 +97,7 @@ class PushNotificationService {
   /// sus renovaciones. Necesario para que las Cloud Functions sepan a dónde
   /// enviar los avisos. No hace nada en modo simulación.
   Future<void> registerDeviceForUser(String uid) async {
-    if (useMockData) return;
+    if (_unavailable) return;
     try {
       // ignore: deprecated_member_use (ver la nota de FirebaseMessaging arriba)
       final token = await _firebaseMessaging.getToken();
@@ -121,7 +125,7 @@ class PushNotificationService {
   /// de la lista del usuario y lo invalida, para que el móvil deje de recibir
   /// los avisos (incluido contenido del chat) de la cuenta antigua.
   Future<void> unregisterDeviceForUser(String uid) async {
-    if (useMockData) return;
+    if (_unavailable) return;
     try {
       await _tokenRefreshSub?.cancel();
       _tokenRefreshSub = null;

@@ -1,11 +1,12 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:excel/excel.dart' hide Border;
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import '../utils/error_messages.dart';
+import '../utils/share_file.dart';
 import '../models/event.dart';
 import '../models/monthly_stat.dart';
 import '../services/database_service.dart';
@@ -656,30 +657,19 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
       }
 
       // Guardar el archivo Excel
-      final fileBytes = excel.save();
+      // encode() y no save(): en web, save() descarga el archivo por su cuenta
+      final fileBytes = excel.encode();
       if (fileBytes == null) {
         throw Exception("No se pudo generar los bytes del archivo Excel.");
       }
 
-      String? path;
-      Directory? downloadsDir;
+      final fileName = 'estadisticas_kkpenco_$_selectedYear.xlsx';
+      final downloadsDir =
+          !kIsWeb && Platform.isWindows ? await getDownloadsDirectory() : null;
 
-      if (Platform.isWindows) {
-        downloadsDir = await getDownloadsDirectory();
-        if (downloadsDir != null) {
-          path = "${downloadsDir.path}/estadisticas_kkpenco_$_selectedYear.xlsx";
-        }
-      }
-
-      if (path == null) {
-        final directory = await getTemporaryDirectory();
-        path = "${directory.path}/estadisticas_kkpenco_$_selectedYear.xlsx";
-      }
-
-      final file = File(path);
-      await file.writeAsBytes(fileBytes, flush: true);
-
-      if (Platform.isWindows && downloadsDir != null) {
+      if (downloadsDir != null) {
+        final path = '${downloadsDir.path}/$fileName';
+        await File(path).writeAsBytes(fileBytes, flush: true);
         if (mounted) {
           showDialog<void>(
             context: context,
@@ -721,7 +711,7 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: SelectableText(
-                            path!,
+                            path,
                             style: const TextStyle(
                               color: Colors.amberAccent,
                               fontFamily: 'monospace',
@@ -751,7 +741,7 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
                   ),
                   onPressed: () async {
                     Navigator.pop(context);
-                    final Uri uri = Uri.file(downloadsDir!.path);
+                    final Uri uri = Uri.file(downloadsDir.path);
                     if (await canLaunchUrl(uri)) {
                       await launchUrl(uri);
                     }
@@ -764,12 +754,12 @@ class _StatsPanelScreenState extends State<StatsPanelScreen> {
           );
         }
       } else {
-        // Compartir nativamente en móviles
-        await SharePlus.instance.share(
-          ShareParams(
-            files: [XFile(path)],
-            text: 'Estadísticas de KKpenco 💩 ($_selectedYear) - Excel',
-          ),
+        // Compartir en móviles y en web
+        await shareFile(
+          Uint8List.fromList(fileBytes),
+          name: fileName,
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          text: 'Estadísticas de KKpenco 💩 ($_selectedYear) - Excel',
         );
       }
 

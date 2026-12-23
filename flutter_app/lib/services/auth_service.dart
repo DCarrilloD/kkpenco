@@ -6,7 +6,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_user.dart';
 import '../utils/text_limits.dart';
@@ -169,6 +168,8 @@ class AuthService {
         return 'Ya existe una cuenta con ese correo pero con otro método de acceso.';
       case 'operation-not-allowed':
         return 'Este método de acceso no está habilitado en Firebase (Authentication → Sign-in method).';
+      case 'popup-blocked':
+        return 'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes e inténtalo de nuevo.';
       // La única función de bloqueo es la lista blanca (checkWhitelist)
       case 'blocking-function-error-response':
         return 'Tu correo no está en la lista de invitados de KKpenco. Pide al administrador que te añada.';
@@ -205,6 +206,8 @@ class AuthService {
       // esto es solo un cinturón de seguridad.
       throw Exception('Google Sign-In no está disponible en modo simulación.');
     }
+    // En web no existen authenticate() ni signInWithProvider()
+    if (kIsWeb) return _signInWithGoogleViaBrowser();
 
     try {
       await _ensureGoogleInitialized();
@@ -242,17 +245,22 @@ class AuthService {
 
   // Plan B cuando Credential Manager falla o no responde: el flujo OAuth web
   // de Firebase (Custom Tab contra kkpenco-app-2026.firebaseapp.com), que no
-  // depende de Google Play Services.
+  // depende de Google Play Services. En web es el único flujo, en una ventana.
   Future<bool> _signInWithGoogleViaBrowser() async {
     try {
-      final userCredential = await _auth.signInWithProvider(GoogleAuthProvider());
+      final provider = GoogleAuthProvider();
+      final userCredential = kIsWeb
+          ? await _auth.signInWithPopup(provider)
+          : await _auth.signInWithProvider(provider);
       await _ensureUserDocument(userCredential.user);
       return true;
     } on FirebaseAuthException catch (e) {
       // El usuario cerró la pestaña del navegador sin completar el login.
       if (e.code == 'web-context-canceled' ||
           e.code == 'web-context-cancelled' ||
-          e.code == 'user-cancelled') {
+          e.code == 'user-cancelled' ||
+          e.code == 'popup-closed-by-user' ||
+          e.code == 'cancelled-popup-request') {
         return false;
       }
       throw Exception(_translateAuthError(e.code));
@@ -294,7 +302,7 @@ class AuthService {
 
 
   // Actualizar perfil (Nombre y Foto)
-  Future<void> updateProfile({String? displayName, File? avatarImage}) async {
+  Future<void> updateProfile({String? displayName, Uint8List? avatarImage}) async {
     if (useMockData) return;
 
     final user = _auth.currentUser;
@@ -307,7 +315,7 @@ class AuthService {
     // picker venga como heic/octet-stream.
     if (avatarImage != null) {
       final ref = FirebaseStorage.instance.ref().child('avatars/${user.uid}.jpg');
-      await ref.putFile(avatarImage, SettableMetadata(contentType: 'image/jpeg'));
+      await ref.putData(avatarImage, SettableMetadata(contentType: 'image/jpeg'));
       photoUrl = await ref.getDownloadURL();
     }
 
@@ -515,7 +523,11 @@ class AuthService {
       final hint = google?.email ?? user.email;
       final provider = GoogleAuthProvider();
       if (hint != null) provider.setCustomParameters({'login_hint': hint});
-      await user.reauthenticateWithProvider(provider);
+      if (kIsWeb) {
+        await user.reauthenticateWithPopup(provider);
+      } else {
+        await user.reauthenticateWithProvider(provider);
+      }
       return;
     }
     if (user.email == null || password == null || password.isEmpty) {
@@ -566,6 +578,9 @@ class AuthService {
   /// En el modo simulado no se usa la huella real: la UI muestra un diálogo
   /// que la imita.
   bool get simulatesBiometrics => useMockData;
+
+  /// local_auth no funciona en web.
+  bool get supportsBiometrics => !kIsWeb;
 
   Future<bool> isBiometricEnabled() async {
     try {
